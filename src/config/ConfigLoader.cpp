@@ -1,0 +1,253 @@
+#include "config/ConfigLoader.hpp"
+#include <fstream>
+#include <sstream>
+#include <nlohmann/json.hpp>
+
+namespace gta::config {
+
+using json = nlohmann::json;
+
+namespace {
+
+SpriteSpec parseSprite(const json& j) {
+    SpriteSpec s;
+    s.path   = j.value("path", "");
+    s.frameW = j.value("frame_w", 128);
+    s.frameH = j.value("frame_h", 128);
+    if (j.contains("states") && j["states"].is_object()) {
+        for (auto it = j["states"].begin(); it != j["states"].end(); ++it) {
+            if (it.value().is_number_integer()) {
+                s.states[it.key()] = it.value().get<int>();
+            }
+        }
+    }
+    return s;
+}
+
+ObstacleDef parseObstacle(const json& j, bool isHard) {
+    ObstacleDef o;
+    o.id           = j.value("id", "");
+    o.name         = j.value("name", o.id);
+    o.isHard       = isHard;
+    o.speedLossPct = j.value("speed_loss_pct", 0.20f);
+    o.bounty       = j.value("bounty", 500);
+    o.hpDamage     = j.value("hp_damage", 1);
+    o.colorHex     = j.value("color", "#ff8833");
+    o.visual.worldWidthLanes = j.value("world_width_lanes", isHard ? 0.85f : 0.36f);
+    o.visual.hitboxHalfLane  = j.value("hitbox_half_lane", isHard ? 0.42f : 0.22f);
+    if (j.contains("sprite") && j["sprite"].is_object()) {
+        o.visual.sprite = parseSprite(j["sprite"]);
+    }
+    return o;
+}
+
+} // namespace
+
+ConfigLoader::ConfigLoader(std::filesystem::path configPath)
+    : path_(std::move(configPath)) {}
+
+std::string ConfigLoader::readRawText() const {
+    std::ifstream ifs(path_, std::ios::binary);
+    if (!ifs) return {};
+    std::ostringstream oss;
+    oss << ifs.rdbuf();
+    return oss.str();
+}
+
+bool ConfigLoader::load(GameConfig& outConfig, std::string& outError) {
+    try {
+        std::ifstream ifs(path_);
+        if (!ifs.is_open()) {
+            outError = "Cannot open config file: " + path_.string();
+            return false;
+        }
+        json root;
+        ifs >> root;
+
+        GameConfig cfg;
+        if (root.contains("project")) {
+            const auto& p = root["project"];
+            cfg.title   = p.value("title", cfg.title);
+            cfg.version = p.value("version", cfg.version);
+            if (p.contains("viewport")) {
+                const auto& v = p["viewport"];
+                cfg.viewport.width  = v.value("width", 1280);
+                cfg.viewport.height = v.value("height", 720);
+                cfg.viewport.fps    = v.value("fps", 60);
+                cfg.viewport.lanes  = v.value("lanes", 4);
+            }
+            if (p.contains("font")) {
+                const auto& f = p["font"];
+                cfg.font.primaryTtf = f.value("primary_ttf", cfg.font.primaryTtf);
+                cfg.font.baseSize   = f.value("base_size", 32);
+            }
+        }
+
+        if (root.contains("physics")) {
+            const auto& ph = root["physics"];
+            cfg.physics.minCruiseSpeedKmh = ph.value("min_cruise_speed_kmh", 18.0f);
+            cfg.physics.maxSpeedKmh       = ph.value("max_speed_kmh", 110.0f);
+            cfg.physics.accelRate         = ph.value("accel_rate", 42.0f);
+            cfg.physics.brakeRate         = ph.value("brake_rate", 75.0f);
+            cfg.physics.naturalDrag       = ph.value("natural_drag", 6.5f);
+            cfg.physics.laneSwitchDamping = ph.value("lane_switch_damping", 11.5f);
+            cfg.physics.maxBodyRollDeg    = ph.value("max_body_roll_deg", 12.0f);
+            cfg.physics.centrifugalFactor = ph.value("centrifugal_factor", 0.45f);
+            if (ph.contains("drift")) {
+                const auto& d = ph["drift"];
+                cfg.physics.drift.speedRetention = d.value("speed_retention", 0.88f);
+                cfg.physics.drift.tier1BlueSec   = d.value("tier1_blue_sec", 0.55f);
+                cfg.physics.drift.tier1BoostKmh  = d.value("tier1_boost_kmh", 18.0f);
+                cfg.physics.drift.tier2OrangeSec = d.value("tier2_orange_sec", 1.25f);
+                cfg.physics.drift.tier2BoostKmh  = d.value("tier2_boost_kmh", 28.0f);
+                cfg.physics.drift.tier3PinkSec   = d.value("tier3_pink_sec", 2.0f);
+                cfg.physics.drift.tier3BoostKmh  = d.value("tier3_boost_kmh", 40.0f);
+            }
+        }
+
+        if (root.contains("player_visual")) {
+            const auto& pv = root["player_visual"];
+            cfg.playerVisual.worldWidthLanes = pv.value("world_width_lanes", 0.88f);
+            cfg.playerVisual.hitboxHalfLane  = pv.value("hitbox_half_lane", 0.28f);
+            if (pv.contains("sprite")) {
+                cfg.playerVisual.sprite = parseSprite(pv["sprite"]);
+            }
+        }
+
+        if (root.contains("roadside_props") && root["roadside_props"].is_object()) {
+            for (auto it = root["roadside_props"].begin(); it != root["roadside_props"].end(); ++it) {
+                RoadsidePropDef prop;
+                prop.themeId = it.key();
+                const auto& pj = it.value();
+                prop.spacingM              = pj.value("spacing_m", 14.0f);
+                prop.sideLaneOffset        = pj.value("side_lane_offset", 2.45f);
+                prop.visual.worldWidthLanes = pj.value("world_width_lanes", 0.85f);
+                prop.visual.hitboxHalfLane  = 0.0f;
+                if (pj.contains("sprite")) {
+                    prop.visual.sprite = parseSprite(pj["sprite"]);
+                }
+                cfg.roadsideProps[prop.themeId] = std::move(prop);
+            }
+        }
+
+        if (root.contains("obstacles")) {
+            const auto& obs = root["obstacles"];
+            if (obs.contains("soft") && obs["soft"].is_array()) {
+                for (const auto& item : obs["soft"]) {
+                    cfg.softObstacles.push_back(parseObstacle(item, false));
+                }
+            }
+            if (obs.contains("hard") && obs["hard"].is_array()) {
+                for (const auto& item : obs["hard"]) {
+                    cfg.hardObstacles.push_back(parseObstacle(item, true));
+                }
+            }
+        }
+
+        if (root.contains("stages") && root["stages"].is_array()) {
+            for (const auto& st : root["stages"]) {
+                StageDef s;
+                s.id               = st.value("id", "");
+                s.order            = st.value("order", 1);
+                s.name             = st.value("name", s.id);
+                s.vehicleTheme     = st.value("vehicle_theme", "");
+                s.durationSec      = st.value("duration_sec", 40.0f);
+                s.targetDistanceM  = st.value("target_distance_m", 450.0f);
+                s.speedLimitKmh    = st.value("speed_limit_kmh", 30.0f);
+                s.curveIntensity   = st.value("curve_intensity", 0.0f);
+                s.visibilityFog    = st.value("visibility_fog", 0.0f);
+                s.skyTopHex        = st.value("sky_top", "#162447");
+                s.skyBotHex        = st.value("sky_bot", "#2d4f8e");
+                s.roadHex          = st.value("road_color", "#2f343f");
+                s.sideTheme        = st.value("side_theme", "palms");
+                s.spawnIntervalSec = st.value("spawn_interval_sec", 1.25f);
+                s.bulletRate       = st.value("bullet_rate", 0.45f);
+                if (st.contains("track_segments") && st["track_segments"].is_array()) {
+                    for (const auto& seg : st["track_segments"]) {
+                        s.trackSegments.push_back(StageSegmentDef{
+                            seg.value("length_m", 120.0f),
+                            seg.value("curvature", 0.0f)
+                        });
+                    }
+                }
+                if (st.contains("transition_tip")) {
+                    const auto& t = st["transition_tip"];
+                    s.tip.speaker      = t.value("speaker", "");
+                    s.tip.portraitPath = t.value("portrait", "");
+                    s.tip.headline     = t.value("headline", "");
+                    s.tip.memeText     = t.value("meme_text", "");
+                }
+                cfg.stages.push_back(std::move(s));
+            }
+        }
+
+        outConfig = std::move(cfg);
+        std::error_code ec;
+        lastWriteTime_ = std::filesystem::last_write_time(path_, ec);
+        hasWriteTime_  = !ec;
+        outError.clear();
+        return true;
+    } catch (const std::exception& e) {
+        outError = std::string("JSON parse error: ") + e.what();
+        return false;
+    }
+}
+
+bool ConfigLoader::pollHotReload(GameConfig& outConfig, std::string& outError) {
+    std::error_code ec;
+    const auto current = std::filesystem::last_write_time(path_, ec);
+    if (ec) return false;
+    if (!hasWriteTime_ || current != lastWriteTime_) {
+        return load(outConfig, outError);
+    }
+    return false;
+}
+
+bool ConfigLoader::savePhysicsToDisk(const PhysicsConfig& physics, std::string& outError) {
+    try {
+        std::ifstream ifs(path_);
+        if (!ifs.is_open()) {
+            outError = "Cannot read config for update: " + path_.string();
+            return false;
+        }
+        json root;
+        ifs >> root;
+        ifs.close();
+
+        auto& ph = root["physics"];
+        ph["min_cruise_speed_kmh"] = physics.minCruiseSpeedKmh;
+        ph["max_speed_kmh"]        = physics.maxSpeedKmh;
+        ph["accel_rate"]           = physics.accelRate;
+        ph["brake_rate"]           = physics.brakeRate;
+        ph["natural_drag"]         = physics.naturalDrag;
+        ph["lane_switch_damping"]  = physics.laneSwitchDamping;
+        ph["max_body_roll_deg"]    = physics.maxBodyRollDeg;
+        ph["centrifugal_factor"]   = physics.centrifugalFactor;
+        ph["drift"]["speed_retention"]  = physics.drift.speedRetention;
+        ph["drift"]["tier1_blue_sec"]   = physics.drift.tier1BlueSec;
+        ph["drift"]["tier1_boost_kmh"]  = physics.drift.tier1BoostKmh;
+        ph["drift"]["tier2_orange_sec"] = physics.drift.tier2OrangeSec;
+        ph["drift"]["tier2_boost_kmh"]  = physics.drift.tier2BoostKmh;
+        ph["drift"]["tier3_pink_sec"]   = physics.drift.tier3PinkSec;
+        ph["drift"]["tier3_boost_kmh"]  = physics.drift.tier3BoostKmh;
+
+        std::ofstream ofs(path_);
+        if (!ofs.is_open()) {
+            outError = "Cannot write config file: " + path_.string();
+            return false;
+        }
+        ofs << root.dump(2) << "\n";
+        ofs.close();
+
+        std::error_code ec;
+        lastWriteTime_ = std::filesystem::last_write_time(path_, ec);
+        hasWriteTime_  = !ec;
+        outError.clear();
+        return true;
+    } catch (const std::exception& e) {
+        outError = std::string("JSON save error: ") + e.what();
+        return false;
+    }
+}
+
+} // namespace gta::config

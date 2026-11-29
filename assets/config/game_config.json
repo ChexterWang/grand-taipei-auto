@@ -1,0 +1,434 @@
+{
+  "project": {
+    "title": "Grand Taipei Auto: 台大交通大亂鬥",
+    "version": "1.0.0-m4",
+    "target_language": "C++17",
+    "recommended_stack": [
+      "Raylib 5.5",
+      "EnTT 3.14",
+      "spdlog 1.15",
+      "Dear ImGui",
+      "rlImGui",
+      "nlohmann/json",
+      "doctest"
+    ],
+    "viewport": {
+      "width": 1280,
+      "height": 720,
+      "fps": 60,
+      "lanes": 4
+    },
+    "font": {
+      "primary_ttf": "assets/fonts/NotoSansTC-Bold.otf",
+      "base_size": 32
+    }
+  },
+  "physics": {
+    "min_cruise_speed_kmh": 18.0,
+    "max_speed_kmh": 115.0,
+    "accel_rate": 45.0,
+    "brake_rate": 78.0,
+    "natural_drag": 6.0,
+    "lane_switch_damping": 11.5,
+    "max_body_roll_deg": 12.0,
+    "centrifugal_factor": 0.52,
+    "drift": {
+      "speed_retention": 0.88,
+      "tier1_blue_sec": 0.55,
+      "tier1_boost_kmh": 18.0,
+      "tier2_orange_sec": 1.25,
+      "tier2_boost_kmh": 28.0,
+      "tier3_pink_sec": 2.0,
+      "tier3_boost_kmh": 40.0
+    }
+  },
+  "player_visual": {
+    "world_width_lanes": 0.92,
+    "hitbox_half_lane": 0.28,
+    "sprite": {
+      "path": "assets/sprites/car_player_idle.png",
+      "frame_w": 320,
+      "frame_h": 240,
+      "states": {
+        "idle": 0
+      }
+    }
+  },
+  "roadside_props": {
+    "palms": {
+      "spacing_m": 13.0,
+      "side_lane_offset": 2.45,
+      "world_width_lanes": 1.05,
+      "sprite": {
+        "path": "assets/sprites/prop_palm.png",
+        "frame_w": 180,
+        "frame_h": 320,
+        "states": {
+          "idle": 0
+        }
+      }
+    },
+    "neon_city": {
+      "spacing_m": 15.0,
+      "side_lane_offset": 2.55,
+      "world_width_lanes": 1.05,
+      "sprite": {
+        "path": "assets/sprites/prop_palm.png",
+        "frame_w": 180,
+        "frame_h": 320,
+        "states": {
+          "idle": 0
+        }
+      }
+    },
+    "mountain_forest": {
+      "spacing_m": 11.0,
+      "side_lane_offset": 2.4,
+      "world_width_lanes": 1.05,
+      "sprite": {
+        "path": "assets/sprites/prop_palm.png",
+        "frame_w": 180,
+        "frame_h": 320,
+        "states": {
+          "idle": 0
+        }
+      }
+    },
+    "desert_storm": {
+      "spacing_m": 18.0,
+      "side_lane_offset": 2.6,
+      "world_width_lanes": 0.95,
+      "sprite": {
+        "path": "assets/sprites/prop_palm.png",
+        "frame_w": 180,
+        "frame_h": 320,
+        "states": {
+          "idle": 0
+        }
+      }
+    }
+  },
+  "obstacles": {
+    "soft": [
+      {
+        "id": "ntu_bike",
+        "name": "鬼切腳踏車",
+        "speed_loss_pct": 0.2,
+        "bounty": 450,
+        "color": "#55ccff",
+        "world_width_lanes": 0.38,
+        "hitbox_half_lane": 0.25,
+        "sprite": {
+          "path": "assets/sprites/bike_student.png",
+          "frame_w": 128,
+          "frame_h": 192,
+          "states": {
+            "idle": 0
+          }
+        }
+      },
+      {
+        "id": "jaywalker",
+        "name": "低頭族行人",
+        "speed_loss_pct": 0.25,
+        "bounty": 600,
+        "color": "#ff7777",
+        "world_width_lanes": 0.34,
+        "hitbox_half_lane": 0.22,
+        "sprite": {
+          "path": "assets/sprites/ped_phone.png",
+          "frame_w": 128,
+          "frame_h": 192,
+          "states": {
+            "idle": 0
+          }
+        }
+      },
+      {
+        "id": "cat_three_state",
+        "name": "台大三態校貓",
+        "speed_loss_pct": 0.15,
+        "bounty": 800,
+        "color": "#ffb84d",
+        "world_width_lanes": 0.42,
+        "hitbox_half_lane": 0.22,
+        "sprite": {
+          "path": "assets/sprites/cat_sheet.png",
+          "frame_w": 128,
+          "frame_h": 128,
+          "states": {
+            "calm": 0,
+            "shock": 1,
+            "hit": 2
+          }
+        }
+      },
+      {
+        "id": "blue_magpie",
+        "name": "保育類台灣藍鵲",
+        "speed_loss_pct": 0.15,
+        "bounty": 1200,
+        "color": "#4d94ff",
+        "world_width_lanes": 0.36,
+        "hitbox_half_lane": 0.22,
+        "sprite": {
+          "path": "assets/sprites/animal_blue_magpie.png",
+          "frame_w": 128,
+          "frame_h": 128,
+          "states": {
+            "idle": 0
+          }
+        }
+      }
+    ],
+    "hard": [
+      {
+        "id": "illegal_truck",
+        "name": "併排違停貨車（突開車門）",
+        "hp_damage": 1,
+        "color": "#3366cc",
+        "world_width_lanes": 0.88,
+        "hitbox_half_lane": 0.44,
+        "sprite": {
+          "path": "assets/sprites/obs_truck_door.png",
+          "frame_w": 320,
+          "frame_h": 280,
+          "states": {
+            "closed": 0,
+            "open": 1
+          }
+        }
+      },
+      {
+        "id": "road_hog_pots",
+        "name": "花盆路霸與三角錐",
+        "hp_damage": 1,
+        "color": "#ff8833",
+        "world_width_lanes": 0.56,
+        "hitbox_half_lane": 0.3,
+        "sprite": {
+          "path": "assets/sprites/obs_pots.png",
+          "frame_w": 192,
+          "frame_h": 160,
+          "states": {
+            "idle": 0
+          }
+        }
+      },
+      {
+        "id": "campus_bus",
+        "name": "公車 / 校園接駁車",
+        "hp_damage": 1,
+        "color": "#e63946",
+        "world_width_lanes": 0.96,
+        "hitbox_half_lane": 0.48,
+        "sprite": {
+          "path": "assets/sprites/obs_bus.png",
+          "frame_w": 360,
+          "frame_h": 320,
+          "states": {
+            "idle": 0
+          }
+        }
+      },
+      {
+        "id": "sweeper_cart",
+        "name": "刷地小車車（彩蛋極硬）",
+        "hp_damage": 1,
+        "color": "#ffd166",
+        "world_width_lanes": 0.62,
+        "hitbox_half_lane": 0.34,
+        "sprite": {
+          "path": "assets/sprites/obs_sweeper.png",
+          "frame_w": 200,
+          "frame_h": 180,
+          "states": {
+            "idle": 0
+          }
+        }
+      },
+      {
+        "id": "gravel_truck",
+        "name": "高速砂石車",
+        "hp_damage": 1,
+        "color": "#7f5539",
+        "world_width_lanes": 0.94,
+        "hitbox_half_lane": 0.46,
+        "sprite": {
+          "path": "assets/sprites/obs_gravel_truck.png",
+          "frame_w": 360,
+          "frame_h": 320,
+          "states": {
+            "idle": 0
+          }
+        }
+      }
+    ]
+  },
+  "stages": [
+    {
+      "id": "stage_1",
+      "order": 1,
+      "name": "臺大校園（椰林大道）",
+      "vehicle_theme": "校園四輪巡邏代步車",
+      "duration_sec": 40,
+      "target_distance_m": 450,
+      "speed_limit_kmh": 30,
+      "curve_intensity": 0.2,
+      "visibility_fog": 0.0,
+      "sky_top": "#162447",
+      "sky_bot": "#2d4f8e",
+      "road_color": "#2f343f",
+      "side_theme": "palms",
+      "spawn_interval_sec": 1.25,
+      "bullet_rate": 0.45,
+      "track_segments": [
+        {
+          "length_m": 140,
+          "curvature": 0.0
+        },
+        {
+          "length_m": 100,
+          "curvature": 0.25
+        },
+        {
+          "length_m": 110,
+          "curvature": -0.22
+        },
+        {
+          "length_m": 100,
+          "curvature": 0.0
+        }
+      ],
+      "transition_tip": {
+        "speaker": "水源阿伯",
+        "portrait": "assets/sprites/portrait_uncle_shuiyuan.png",
+        "headline": "椰林大道限速 30 km/h！",
+        "meme_text": "這裡連腳踏車都騎得比你快，看到斑馬線記得停下來禮讓呆萌校貓與藍鵲！"
+      }
+    },
+    {
+      "id": "stage_2",
+      "order": 2,
+      "name": "繁華都市（公館 / 羅斯福路）",
+      "vehicle_theme": "都會霓虹雙門跑車",
+      "duration_sec": 45,
+      "target_distance_m": 650,
+      "speed_limit_kmh": 50,
+      "curve_intensity": 0.45,
+      "visibility_fog": 0.05,
+      "sky_top": "#0f0c29",
+      "sky_bot": "#302b63",
+      "road_color": "#282b36",
+      "side_theme": "neon_city",
+      "spawn_interval_sec": 0.95,
+      "bullet_rate": 0.7,
+      "track_segments": [
+        {
+          "length_m": 130,
+          "curvature": 0.0
+        },
+        {
+          "length_m": 150,
+          "curvature": 0.45
+        },
+        {
+          "length_m": 140,
+          "curvature": -0.4
+        },
+        {
+          "length_m": 120,
+          "curvature": 0.3
+        }
+      ],
+      "transition_tip": {
+        "speaker": "公館外送王",
+        "portrait": "assets/sprites/portrait_uncle_shuiyuan.png",
+        "headline": "小心『花盆路霸』與『突開車門』！",
+        "meme_text": "右側車道常常被違停貨車跟花盆佔滿，記得看上方 4 線道 GPS 提早切車道！"
+      }
+    },
+    {
+      "id": "stage_3",
+      "order": 3,
+      "name": "蜿蜒山林（北宜 / 陽明山）",
+      "vehicle_theme": "山道飄移四輪轎跑",
+      "duration_sec": 45,
+      "target_distance_m": 700,
+      "speed_limit_kmh": 40,
+      "curve_intensity": 0.95,
+      "visibility_fog": 0.22,
+      "sky_top": "#132a13",
+      "sky_bot": "#31572c",
+      "road_color": "#343a40",
+      "side_theme": "mountain_forest",
+      "spawn_interval_sec": 0.85,
+      "bullet_rate": 0.85,
+      "track_segments": [
+        {
+          "length_m": 100,
+          "curvature": 0.85
+        },
+        {
+          "length_m": 120,
+          "curvature": -0.95
+        },
+        {
+          "length_m": 110,
+          "curvature": 1.05
+        },
+        {
+          "length_m": 90,
+          "curvature": -0.8
+        }
+      ],
+      "transition_tip": {
+        "speaker": "椰林藤原拓海",
+        "portrait": "assets/sprites/portrait_uncle_shuiyuan.png",
+        "headline": "山道連續 S 彎：長按 [Shift] 飄移對抗離心力！",
+        "meme_text": "過彎時按住 Shift 集滿粉紅火花放開，即可獲得瞬間加速！"
+      }
+    },
+    {
+      "id": "stage_4",
+      "order": 4,
+      "name": "狂野沙漠（末日沙塵暴）",
+      "vehicle_theme": "末日越野四輪吉普",
+      "duration_sec": 50,
+      "target_distance_m": 900,
+      "speed_limit_kmh": 999,
+      "curve_intensity": 1.15,
+      "visibility_fog": 0.35,
+      "sky_top": "#5c2c06",
+      "sky_bot": "#b85d19",
+      "road_color": "#4a3b2c",
+      "side_theme": "desert_storm",
+      "spawn_interval_sec": 0.65,
+      "bullet_rate": 1.0,
+      "track_segments": [
+        {
+          "length_m": 120,
+          "curvature": 1.1
+        },
+        {
+          "length_m": 110,
+          "curvature": -1.15
+        },
+        {
+          "length_m": 100,
+          "curvature": 0.95
+        },
+        {
+          "length_m": 120,
+          "curvature": -1.0
+        }
+      ],
+      "transition_tip": {
+        "speaker": "沙漠迷途學長",
+        "portrait": "assets/sprites/portrait_uncle_shuiyuan.png",
+        "headline": "終極末日關卡：無速限！純粹求生！",
+        "meme_text": "這裡沒有測速照相，但沙塵暴裡居然還是有台大腳踏車跟刷地小車車？！"
+      }
+    }
+  ]
+}
