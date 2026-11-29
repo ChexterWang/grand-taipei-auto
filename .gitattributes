@@ -1,0 +1,45 @@
+# ============================================================
+# .gitattributes — 跨平台行尾與二進位標記
+# 本專案同時在 macOS (AppleClang) 與 Windows (MSVC) 建置
+# ============================================================
+
+# 預設：自動偵測行尾，checkout 時依平台轉換
+* text=auto
+
+# ---------- 文字檔：強制 LF（避免 MSVC /W4 與 shell script 問題）----------
+*.c        text eol=lf
+*.cpp      text eol=lf
+*.hpp      text eol=lf
+*.h        text eol=lf
+*.py       text eol=lf
+*.json     text eol=lf
+*.md       text eol=lf
+*.txt      text eol=lf
+*.glsl     text eol=lf
+*.frag     text eol=lf
+*.vert     text eol=lf
+.gitignore text eol=lf
+.gitattributes text eol=lf
+CMakeLists.txt     text eol=lf
+CMakePresets.json  text eol=lf
+
+# Windows batch（若有）維持 CRLF
+*.bat      text eol=crlf
+*.cmd      text eol=crlf
+
+# ---------- 二進位：不做行尾轉換、不顯示 diff ----------
+*.png      binary
+*.jpg      binary
+*.jpeg     binary
+*.wav      binary
+*.otf      binary
+*.ttf      binary
+*.ttc      binary
+*.woff     binary
+*.woff2    binary
+*.ico      binary
+*.zip      binary
+
+# ---------- Markdown / JSON 在 GitHub 上可正常 diff ----------
+*.md   diff
+*.json diff

@@ -1,0 +1,90 @@
+# ============================================================
+# Grand Taipei Auto — .gitignore
+# C++17 / CMake / raylib (FetchContent) / Dear ImGui / Python tools
+# 跨平台：macOS (AppleClang) + Windows (MSVC)
+# ============================================================
+
+# ---------- Build directories ----------
+# CMakePresets.json 使用 ${sourceDir}/build/debug 與 build/release
+build/
+out/
+cmake-build-*/
+CMakeFiles/
+CMakeCache.txt
+cmake_install.cmake
+CTestTestfile.cmake
+Testing/
+compile_commands.json
+*.cmake
+!CMakePresets.json
+
+# ---------- Compiled objects / binaries ----------
+*.o
+*.obj
+*.so
+*.dylib
+*.dll
+*.a
+*.lib
+*.exe
+*.pdb
+*.ilk
+*.exp
+*.sobj[1-9]
+*.dSYM/
+
+# ---------- IDE / Editor ----------
+.vs/
+.vscode/
+.idea/
+*.user
+*.suo
+*.ncb
+*.sln.darwin
+*.xcworkspace/
+*.swp
+*.swo
+*~
+.project
+.cproject
+
+# ---------- OS junk ----------
+.DS_Store
+.AppleDouble
+.LSOverride
+._*
+Thumbs.db
+ehthumbs.db
+Desktop.ini
+$RECYCLE.BIN/
+
+# ---------- Python (tools/process_sprites.py) ----------
+__pycache__/
+*.py[cod]
+*$py.class
+.venv/
+venv/
+env/
+.pytest_cache/
+.mypy_cache/
+*.egg-info/
+
+# ---------- Runtime-generated data ----------
+# LeaderboardIO 執行期寫入 assets/config/leaderboard.json（非版控資料）
+assets/config/leaderboard.json
+*.log
+logs/
+*.tmp
+*.bak
+
+# ---------- Art scratch / raw input for sprite pipeline ----------
+# tools/process_sprites.py --raw-dir 的來源圖不進版控
+assets/_raw/
+assets/**/*.psd
+assets/**/*.psb
+assets/**/*.kra
+
+# ---------- Local overrides ----------
+game_config.local.json
+*.local.json
+*.local
