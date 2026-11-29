@@ -1,0 +1,82 @@
+#pragma once
+#include <algorithm>
+#include <cmath>
+#include "sim/Projection.hpp"   // RoadGeometry / RoadCurveLUT（無 raylib 依賴，gta_tests 已在使用）
+
+namespace gta::render {
+
+struct RectF { float x = 0, y = 0, w = 0, h = 0; };
+
+/// 天空繪製視窗：src 給 DrawTexturePro 的來源矩形，dst 為目標矩形。
+/// tiled=true 時 src.x + src.w 可能超過 texW，繪製端需讓該紋理設為 REPEAT，一次繪製即可。
+struct SkyWindow {
+    RectF src;
+    RectF dst;
+    bool  tiled = false;   // false = 圖太窄不能捲動，整張貼滿 dst（降級行為）
+};
+
+struct BackgroundLayout {
+    float viewportW = 1280.0f, viewportH = 720.0f, horizonY = 215.0f;
+
+    /// 唯一建構入口：直接取 RoadGeometry，避免與 Projection.hpp 常數脫鉤（定義在類別之後）。
+    static BackgroundLayout from(const sim::RoadGeometry& g);
+
+    RectF skyRect()    const { return {0.0f, 0.0f, viewportW, horizonY}; }
+    RectF groundRect() const { return {0.0f, horizonY, viewportW, viewportH - horizonY}; }
+    RectF menuRect()   const { return {0.0f, 0.0f, viewportW, viewportH}; }
+
+    /// 關卡卡片預覽矩形。對齊 main.cpp 卡片色塊（r.x+14 / r.y+84 / r.width-28 / 140）。
+    /// 真實卡片 r = {56 + i*296, 214, 278, 440} → 第 0 張 thumb = {70, 298, 250, 140}。
+    RectF cardThumbRect(RectF card) const {
+        return {card.x + 14.0f, card.y + 84.0f,
+                std::max(0.0f, card.w - 28.0f), 140.0f};
+    }
+
+    /// 天空視差視窗。等比縮放 s = horizonY / texH，畫面寬對應來源寬 srcW = viewportW / s。
+    /// scrollRate / parallaxFactor 的單位是「螢幕像素」，除以 s 換成來源像素（水平垂直縮放比一致，不壓扁）。
+    /// 紋理寬度 < 1.05 × srcW 視為「不可捲動的整張圖」（如 1280×215）：整張貼滿，不做捲動。
+    SkyWindow skyWindow(float texW, float texH, float distanceM, float horizonCurveOffset,
+                        float scrollRate, float parallaxFactor) const {
+        SkyWindow w;
+        w.dst = skyRect();
+        w.src = {0.0f, 0.0f, texW, texH};
+        if (texW <= 0.0f || texH <= 0.0f) return w;
+        const float s    = horizonY / texH;
+        const float srcW = viewportW / s;
+        if (texW < srcW * 1.05f) return w;                 // 降級：整張貼滿
+        float x = std::fmod((distanceM * scrollRate + horizonCurveOffset * parallaxFactor) / s, texW);
+        if (x < 0.0f) x += texW;
+        w.src = {x, 0.0f, srcW, texH};
+        w.tiled = true;
+        return w;
+    }
+};
+
+inline BackgroundLayout BackgroundLayout::from(const sim::RoadGeometry& g) {
+    BackgroundLayout L;
+    L.viewportW = g.viewportW; L.viewportH = g.viewportH; L.horizonY = g.horizonY;
+    return L;
+}
+
+/// 單一道路條帶（梯形）的幾何；算式一字不差搬自 drawOutRunRoadLUT 原本的條帶迴圈。
+struct RoadStripGeom {
+    float yTop, yBot, cxTop, cxBot, rwTop, rwBot;
+};
+
+inline RoadStripGeom roadStrip(const sim::RoadGeometry& g, const sim::RoadCurveLUT& lut,
+                               int strip, int strips) {
+    const float p0 = static_cast<float>(strip)     / static_cast<float>(strips);
+    const float p1 = static_cast<float>(strip + 1) / static_cast<float>(strips);
+    RoadStripGeom r{};
+    r.yTop  = g.horizonY + p0 * (g.viewportH - g.horizonY);
+    r.yBot  = g.horizonY + p1 * (g.viewportH - g.horizonY) + 1.0f;   // +1.0f 防縫隙
+    r.rwTop = g.roadFarW + p0 * (g.roadNearW - g.roadFarW);
+    r.rwBot = g.roadFarW + p1 * (g.roadNearW - g.roadFarW);
+    r.cxTop = g.viewportW * 0.5f + lut.offsetAtP(p0);
+    r.cxBot = g.viewportW * 0.5f + lut.offsetAtP(p1);
+    return r;
+}
+// 柏油半寬 = rw*0.50、路緣外緣半寬 = rw*0.54、車道線 = rw*0.25，維持在 drawOutRunRoadLUT 內用 rwTop/rwBot 計算。
+// 注意：manualCurveBias 是加在「曲率」上（Projection.hpp），已包含在 lut 內，不要再加到 cx。
+
+} // namespace gta::render

@@ -87,6 +87,13 @@ struct TransitionTip {
     std::string memeText;
 };
 
+struct BackgroundConfig {
+    std::string menuImage;                 // "assets/backgrounds/menu_bg.png"（空字串 = 不用）
+    bool enableSkyImage    = true;
+    bool enableGroundImage = true;
+    bool enableMenuImage   = true;
+};
+
 struct StageDef {
     std::string id;
     int order               = 1;
@@ -101,6 +108,12 @@ struct StageDef {
     std::string skyBotHex   = "#2d4f8e";
     std::string roadHex     = "#2f343f";
     std::string sideTheme   = "palms";
+    // 背景圖檔（全部預設空字串 = 走原程式繪製路徑）
+    std::string skyImage;                  // "assets/backgrounds/sky_stage_1.png"
+    std::string groundImage;               // "assets/backgrounds/ground_stage_1.png"
+    std::string cardThumbImage;            // "assets/backgrounds/thumb_stage_1.png"
+    float       skyScrollRate     = 0.02f; // 螢幕 px / 公尺
+    float       skyParallaxFactor = 0.25f;
     float spawnIntervalSec  = 1.25f;
     float bulletRate        = 0.45f;
     std::vector<StageSegmentDef> trackSegments;
@@ -113,6 +126,7 @@ struct GameConfig {
     ViewportConfig viewport;
     FontConfig font;
     PhysicsConfig physics;
+    BackgroundConfig background;
     VisualEntitySpec playerVisual;
     std::unordered_map<std::string, RoadsidePropDef> roadsideProps;
     std::vector<ObstacleDef> softObstacles;

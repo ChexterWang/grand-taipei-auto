@@ -13,6 +13,10 @@ struct M1DebugState {
     bool showDebugBounds   = false;
     bool showPortraitCard  = true;
     bool enableRoadProps   = true;
+    bool useSkyImage       = true;   // 有效開關 = 設定檔 background.enable_* AND 本勾選
+    bool useGroundImage    = true;
+    bool useMenuImage      = true;
+    bool skyOutsideShakeCam = false; // 實驗開關：Phase 1.6（尚未實作，保留欄位）
     int selectedStageIdx   = 0;
     float manualCurveBias  = 0.0f;
     size_t ecsEntityCount  = 0;

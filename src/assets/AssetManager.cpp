@@ -6,7 +6,18 @@ namespace gta::assets {
 
 namespace fs = std::filesystem;
 
-const Texture2D* AssetManager::getTexture(const std::string& path, bool generateMipmaps) {
+void AssetManager::applyParams(Texture2D& tex, const TexParams& p) {
+    if (p.mip) {
+        GenTextureMipmaps(&tex);
+        SetTextureFilter(tex, p.filter == TexFilter::Point ? TEXTURE_FILTER_POINT : TEXTURE_FILTER_TRILINEAR);
+    } else {
+        SetTextureFilter(tex, p.filter == TexFilter::Point ? TEXTURE_FILTER_POINT : TEXTURE_FILTER_BILINEAR);
+    }
+    SetTextureWrap(tex, p.wrap == TexWrap::Repeat ? TEXTURE_WRAP_REPEAT : TEXTURE_WRAP_CLAMP);
+}
+
+const Texture2D* AssetManager::getTexture(const std::string& path, bool generateMipmaps,
+                                          TexFilter filter, TexWrap wrap) {
     if (path.empty()) return nullptr;
     const auto it = textures_.find(path);
     if (it != textures_.end()) {
@@ -19,13 +30,9 @@ const Texture2D* AssetManager::getTexture(const std::string& path, bool generate
     if (tex.id == 0) {
         return nullptr;
     }
-    if (generateMipmaps) {
-        GenTextureMipmaps(&tex);
-        SetTextureFilter(tex, TEXTURE_FILTER_TRILINEAR);
-    } else {
-        SetTextureFilter(tex, TEXTURE_FILTER_BILINEAR);
-    }
-    textureMipFlags_[path] = generateMipmaps;
+    const TexParams params{generateMipmaps, filter, wrap};
+    applyParams(tex, params);
+    textureParams_[path] = params;
     auto [inserted, _] = textures_.emplace(path, tex);
     return &inserted->second;
 }
@@ -36,12 +43,7 @@ void AssetManager::reloadAllTextures() {
         Texture2D reloaded = LoadTexture(path.c_str());
         if (reloaded.id != 0) {
             UnloadTexture(tex);
-            if (textureMipFlags_[path]) {
-                GenTextureMipmaps(&reloaded);
-                SetTextureFilter(reloaded, TEXTURE_FILTER_TRILINEAR);
-            } else {
-                SetTextureFilter(reloaded, TEXTURE_FILTER_BILINEAR);
-            }
+            applyParams(reloaded, textureParams_[path]);   // mip / filter / wrap 全部重新套用
             tex = reloaded;
         }
     }
@@ -100,7 +102,7 @@ void AssetManager::unloadAll() {
         if (tex.id != 0) UnloadTexture(tex);
     }
     textures_.clear();
-    textureMipFlags_.clear();
+    textureParams_.clear();
     if (hasCustomFont_) {
         UnloadFont(customFont_);
         hasCustomFont_ = false;

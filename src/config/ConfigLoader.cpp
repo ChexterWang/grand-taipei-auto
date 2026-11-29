@@ -144,6 +144,14 @@ bool ConfigLoader::load(GameConfig& outConfig, std::string& outError) {
             }
         }
 
+        if (root.contains("background") && root["background"].is_object()) {
+            const auto& b = root["background"];
+            cfg.background.menuImage         = b.value("menu_image", "");
+            cfg.background.enableSkyImage    = b.value("enable_sky_image", true);
+            cfg.background.enableGroundImage = b.value("enable_ground_image", true);
+            cfg.background.enableMenuImage   = b.value("enable_menu_image", true);
+        }
+
         if (root.contains("stages") && root["stages"].is_array()) {
             for (const auto& st : root["stages"]) {
                 StageDef s;
@@ -160,6 +168,11 @@ bool ConfigLoader::load(GameConfig& outConfig, std::string& outError) {
                 s.skyBotHex        = st.value("sky_bot", "#2d4f8e");
                 s.roadHex          = st.value("road_color", "#2f343f");
                 s.sideTheme        = st.value("side_theme", "palms");
+                s.skyImage          = st.value("sky_image", "");
+                s.groundImage       = st.value("ground_image", "");
+                s.cardThumbImage    = st.value("card_thumb_image", "");
+                s.skyScrollRate     = st.value("sky_scroll_rate", 0.02f);
+                s.skyParallaxFactor = st.value("sky_parallax_factor", 0.25f);
                 s.spawnIntervalSec = st.value("spawn_interval_sec", 1.25f);
                 s.bulletRate       = st.value("bullet_rate", 0.45f);
                 if (st.contains("track_segments") && st["track_segments"].is_array()) {

@@ -20,6 +20,7 @@
 #include "core/Easing.hpp"
 #include "core/FixedTimestep.hpp"
 #include "core/Utf8Codepoints.hpp"
+#include "render/BackgroundLayout.hpp"
 #include "render/ParticleSystem.hpp"
 #include "render/SpriteRenderer.hpp"
 #include "sim/CarPhysics.hpp"
@@ -120,12 +121,28 @@ void loadStageTrack(gta::sim::TrackSystem& track, const gta::config::StageDef& s
     track.setSegments(std::move(segs));
 }
 
-void drawMenuParallaxBg(float W, float H, float timeSec) {
-    DrawRectangleGradientV(0, 0, static_cast<int>(W), static_cast<int>(H), Color{9, 13, 22, 255}, Color{30, 41, 59, 255});
+/// 每幀組一次：有效開關 = 設定檔 background.enable_* AND Debug 面板勾選。
+struct BackgroundParams {
+    bool sky    = false;
+    bool ground = false;
+    bool menu   = false;
+};
+
+void drawMenuParallaxBg(gta::assets::AssetManager& assets, const gta::config::BackgroundConfig& bgCfg,
+                        bool useMenuImage, float W, float H, float timeSec) {
+    const Texture2D* bgTex = (useMenuImage && !bgCfg.menuImage.empty())
+        ? assets.getTexture(bgCfg.menuImage, false) : nullptr;
+    Color gridCol{56, 189, 248, 48};
+    if (bgTex) {
+        DrawTexturePro(*bgTex, Rectangle{0, 0, static_cast<float>(bgTex->width), static_cast<float>(bgTex->height)},
+                       Rectangle{0, 0, W, H}, Vector2{0, 0}, 0.0f, WHITE);
+        gridCol.a = 28;   // 網格保留當疊層但調淡
+    } else {
+        DrawRectangleGradientV(0, 0, static_cast<int>(W), static_cast<int>(H), Color{9, 13, 22, 255}, Color{30, 41, 59, 255});
+    }
     const Vector2 m = GetMousePosition();
     const float ox = -((m.x / W) - 0.5f) * 36.0f;
     const float oy = -((m.y / H) - 0.5f) * 18.0f;
-    const Color gridCol{56, 189, 248, 48};
     for (int i = -6; i <= 6; ++i) {
         DrawLineEx(Vector2{W * 0.5f + ox + i * 38.0f, 340.0f + oy},
                    Vector2{W * 0.5f + ox * 1.8f + i * 260.0f, H}, 1.5f, gridCol);
@@ -138,6 +155,9 @@ void drawMenuParallaxBg(float W, float H, float timeSec) {
 }
 
 void drawOutRunRoadLUT(
+    gta::assets::AssetManager& assets,
+    const gta::render::BackgroundLayout& layout,
+    const BackgroundParams& bg,
     const gta::sim::RoadGeometry& geo,
     const gta::config::StageDef& stage,
     float distanceM,
@@ -149,9 +169,24 @@ void drawOutRunRoadLUT(
     const int H = static_cast<int>(geo.viewportH);
     const int horizonY = static_cast<int>(geo.horizonY);
 
-    DrawRectangleGradientV(0, 0, W, horizonY,
-                           gta::assets::parseHexColor(stage.skyTopHex),
-                           gta::assets::parseHexColor(stage.skyBotHex));
+    const Texture2D* sky = (bg.sky && !stage.skyImage.empty())
+        ? assets.getTexture(stage.skyImage, false,
+                            gta::assets::TexFilter::Bilinear, gta::assets::TexWrap::Repeat)
+        : nullptr;
+    if (sky) {
+        const auto win = layout.skyWindow(static_cast<float>(sky->width), static_cast<float>(sky->height),
+                                          distanceM, lut.offsetAtP(0.0f),
+                                          stage.skyScrollRate, stage.skyParallaxFactor);
+        // tiled 時 src.x + src.w 可能 > texW：紋理為 REPEAT，一次繪製即可
+        DrawTexturePro(*sky,
+                       Rectangle{win.src.x, win.src.y, win.src.w, win.src.h},
+                       Rectangle{win.dst.x, win.dst.y, win.dst.w, win.dst.h},
+                       Vector2{0, 0}, 0.0f, WHITE);
+    } else {
+        DrawRectangleGradientV(0, 0, W, horizonY,
+                               gta::assets::parseHexColor(stage.skyTopHex),
+                               gta::assets::parseHexColor(stage.skyBotHex));
+    }
 
     const Color groundCol = (stage.sideTheme == "desert_storm")
         ? Color{92, 64, 40, 255}
@@ -163,14 +198,11 @@ void drawOutRunRoadLUT(
     constexpr int kStrips = 56;
 
     for (int i = 0; i < kStrips; ++i) {
-        const float p0 = static_cast<float>(i) / static_cast<float>(kStrips);
-        const float p1 = static_cast<float>(i + 1) / static_cast<float>(kStrips);
-        const float y0 = geo.horizonY + p0 * (geo.viewportH - geo.horizonY);
-        const float y1 = geo.horizonY + p1 * (geo.viewportH - geo.horizonY) + 1.0f;
-        const float rw0 = geo.roadFarW + p0 * (geo.roadNearW - geo.roadFarW);
-        const float rw1 = geo.roadFarW + p1 * (geo.roadNearW - geo.roadFarW);
-        const float cx0 = (geo.viewportW * 0.5f) + lut.offsetAtP(p0);
-        const float cx1 = (geo.viewportW * 0.5f) + lut.offsetAtP(p1);
+        const float p0 = static_cast<float>(i) / static_cast<float>(kStrips);   // band 仍需 p0 → zRelFromP(p0)
+        const auto strip = gta::render::roadStrip(geo, lut, i, kStrips);
+        const float y0 = strip.yTop,  y1 = strip.yBot;
+        const float rw0 = strip.rwTop, rw1 = strip.rwBot;
+        const float cx0 = strip.cxTop, cx1 = strip.cxBot;
 
         const float worldZ = distanceM + geo.zRelFromP(p0);
         const int band = static_cast<int>(std::floor(worldZ * 0.28f)) & 1;
@@ -619,6 +651,11 @@ int main() {
         const float rawDt = GetFrameTime();
         const float W = static_cast<float>(cfg.viewport.width);
         const float H = static_cast<float>(cfg.viewport.height);
+        const BackgroundParams bgParams{
+            cfg.background.enableSkyImage    && debugUi.useSkyImage,
+            cfg.background.enableGroundImage && debugUi.useGroundImage,
+            cfg.background.enableMenuImage   && debugUi.useMenuImage};
+        const auto bgLayout = gta::render::BackgroundLayout::from(roadGeo);
 
         if (IsKeyPressed(KEY_F1)) debugUi.visible = !debugUi.visible;
         if (IsKeyPressed(KEY_M) && scene != AppScene::IdInput) audio.toggleMute();
@@ -1057,7 +1094,7 @@ int main() {
         ClearBackground(Color{9, 13, 22, 255});
 
         if (scene == AppScene::TitleMenu || scene == AppScene::IdInput) {
-            drawMenuParallaxBg(W, H, static_cast<float>(GetTime()));
+            drawMenuParallaxBg(assets, cfg.background, bgParams.menu, W, H, static_cast<float>(GetTime()));
 
             DrawTextEx(assets.uiFont(), "Grand Taipei Auto", Vector2{82, 92}, 66, 2, WHITE);
             DrawTextEx(assets.uiFont(), "台大交通大亂鬥 — 純 C++17 完整版 (M4)", Vector2{84, 174}, 26, 1, Color{56, 189, 248, 255});
@@ -1087,12 +1124,12 @@ int main() {
                            Vector2{810, 518}, 18, 1, Color{148, 163, 184, 255});
             }
         } else if (scene == AppScene::HelpScreen) {
-            drawMenuParallaxBg(W, H, static_cast<float>(GetTime()));
+            drawMenuParallaxBg(assets, cfg.background, bgParams.menu, W, H, static_cast<float>(GetTime()));
             bool closeHelp = false, retMenu = false;
             drawHelpOverlay(assets, W, H, false, closeHelp, retMenu);
             if (closeHelp || retMenu) scene = AppScene::TitleMenu;
         } else if (scene == AppScene::Leaderboard) {
-            drawMenuParallaxBg(W, H, static_cast<float>(GetTime()));
+            drawMenuParallaxBg(assets, cfg.background, bgParams.menu, W, H, static_cast<float>(GetTime()));
             const auto& st = getStage(lbStageIdx);
             DrawTextEx(assets.uiFont(), TextFormat("排行榜 >> Stage %d：%s", st.order, st.name.c_str()),
                        Vector2{64, 42}, 34, 1, GOLD);
@@ -1125,7 +1162,7 @@ int main() {
                 }
             }
         } else if (scene == AppScene::MapSelect) {
-            drawMenuParallaxBg(W, H, static_cast<float>(GetTime()));
+            drawMenuParallaxBg(assets, cfg.background, bgParams.menu, W, H, static_cast<float>(GetTime()));
             DrawTextEx(assets.uiFont(), "選擇關卡與駕駛模式", Vector2{56, 34}, 34, 1, WHITE);
             if (uiButton(assets.uiFont(), Rectangle{820, 34, 240, 44}, "解鎖全部測試關卡", Color{120, 53, 15, 230}, GOLD, GOLD, 18)) {
                 profile.unlockedMaxStageIdx = static_cast<int>(cfg.stages.size()) - 1;
@@ -1159,10 +1196,21 @@ int main() {
                 DrawRectangleRounded(r, 0.08f, 8, unlocked ? Color{15, 23, 42, 235} : Color{15, 23, 42, 140});
                 DrawRectangleRoundedLinesEx(r, 0.08f, 8, hover ? 3.0f : 2.0f,
                                             unlocked ? (hover ? GOLD : SKYBLUE) : DARKGRAY);
-                DrawRectangleGradientV(static_cast<int>(r.x + 14), static_cast<int>(r.y + 84),
-                                       static_cast<int>(r.width - 28), 140,
-                                       gta::assets::parseHexColor(st.skyTopHex),
-                                       gta::assets::parseHexColor(st.skyBotHex));
+                // 真實卡片 r = {56 + i*296, 214, 278, 440} → thumb 第 0 張 = {70, 298, 250, 140}
+                const gta::render::RectF thumb = bgLayout.cardThumbRect({r.x, r.y, r.width, r.height});
+                const Texture2D* thumbTex = (bgParams.sky && !st.cardThumbImage.empty())
+                    ? assets.getTexture(st.cardThumbImage, false) : nullptr;
+                if (thumbTex) {
+                    DrawTexturePro(*thumbTex,
+                                   Rectangle{0, 0, static_cast<float>(thumbTex->width), static_cast<float>(thumbTex->height)},
+                                   Rectangle{std::floor(thumb.x), std::floor(thumb.y), std::floor(thumb.w), thumb.h},
+                                   Vector2{0, 0}, 0.0f, unlocked ? WHITE : Fade(GRAY, 0.5f));
+                } else {
+                    DrawRectangleGradientV(static_cast<int>(r.x + 14), static_cast<int>(r.y + 84),
+                                           static_cast<int>(r.width - 28), 140,
+                                           gta::assets::parseHexColor(st.skyTopHex),
+                                           gta::assets::parseHexColor(st.skyBotHex));
+                }
 
                 DrawTextEx(assets.uiFont(), TextFormat("STAGE %d", st.order), Vector2{r.x + 16, r.y + 16}, 18, 1, GOLD);
                 DrawTextEx(assets.uiFont(), st.name.c_str(), Vector2{r.x + 16, r.y + 44}, 20, 1, unlocked ? WHITE : GRAY);
@@ -1182,7 +1230,7 @@ int main() {
                 }
             }
         } else if (scene == AppScene::TransitionLoading) {
-            drawMenuParallaxBg(W, H, static_cast<float>(GetTime()));
+            drawMenuParallaxBg(assets, cfg.background, bgParams.menu, W, H, static_cast<float>(GetTime()));
             const auto& st = getStage(selectedStageIdx);
             const float animT = gta::core::easeOutCubic(1.0f - std::clamp(transitionTimer / 3.0f, 0.0f, 1.0f));
             const float slideX = (1.0f - animT) * -45.0f;
@@ -1220,7 +1268,7 @@ int main() {
             BeginMode2D(shakeCam);
 
             const float finishZRel = stage.targetDistanceM - car.distanceM;
-            drawOutRunRoadLUT(roadGeo, stage, car.distanceM, frameCurveLUT, !tutorial.active, finishZRel);
+            drawOutRunRoadLUT(assets, bgLayout, bgParams, roadGeo, stage, car.distanceM, frameCurveLUT, !tutorial.active, finishZRel);
 
             std::vector<DrawableSortItem> drawList;
             drawList.reserve(128);
@@ -1460,7 +1508,7 @@ int main() {
                 }
             }
         } else if (scene == AppScene::ResultReport) {
-            drawMenuParallaxBg(W, H, static_cast<float>(GetTime()));
+            drawMenuParallaxBg(assets, cfg.background, bgParams.menu, W, H, static_cast<float>(GetTime()));
             const auto& st = getStage(selectedStageIdx);
             const bool isWin = (runStats.outcome == gta::sim::RunOutcome::Completed);
 

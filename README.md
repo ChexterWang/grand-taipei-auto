@@ -10,7 +10,7 @@
 - **完整 Help 系統、情境動態提示與 4 步驟教學／練習模式（`TutorialSystem`）**：
   - 首頁新增 **`教學與練習模式 [T]`**（不扣血、不計排名，手把手帶你實戰換道 → 飄移加速 → 大聲公震飛並排校警 → 紅燈停讓）與 **`操作與道具說明 [H]`** 圖文指南。
   - 遊戲中隨時按 **`[H]`** 或 **`[Esc]`** 暫停查閱操作與道具說明；校警逼近且持有大聲公時，車頭上方自動跳出閃爍金框提示按下 `[Space]`。
-- **繁體中文零缺字與 C1 連續彎道**：內建單檔 `NotoSansTC-Bold.otf`（全專案自動掃描零缺字，已移除過時的 `rlImGuiReloadFonts()`）與 64 切片 OutRun 逐帶二次積分彎道，搭配 11 項純 C++17 無頭單元測試。
+- **繁體中文零缺字與 C1 連續彎道**：內建單檔 `NotoSansTC-Bold.otf`（全專案自動掃描零缺字，已移除過時的 `rlImGuiReloadFonts()`）與 64 切片 OutRun 逐帶二次積分彎道，搭配 16 項純 C++17 無頭單元測試。
 
 ## 2. 一鍵建置與啟動
 ```bash
@@ -19,3 +19,11 @@ cmake --preset debug && cmake --build --preset debug && ctest --preset debug
 .\build\debug\Debug\GrandTaipeiAuto.exe  # Windows (MSVC)
 ```
 （遊戲中按 `H` / `Esc` 暫停看操作說明、`M` 靜音、`F1` 開關調參面板。）
+
+**Windows 注意事項**
+- 請從**專案根目錄**啟動執行檔（程式以相對路徑 `assets/...` 讀檔）。
+- 相依套件的 Dear ImGui 以 `master` 抓取；若 Debug 版啟動後被 ImGui 斷言中止
+  （`AddFontDefault() font selection heuristic parameters changed ...`），改建 Release 版：
+  `cmake --build --preset debug --config Release`，再執行 `build\debug\Release\GrandTaipeiAuto.exe`。
+- 驗證畫面可用 `tools/capture_game.ps1` 啟動遊戲並依步驟腳本截圖；佔位背景圖由
+  `tools/gen_placeholder_backgrounds.ps1` 產生。

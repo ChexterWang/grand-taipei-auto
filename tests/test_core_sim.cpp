@@ -1,6 +1,10 @@
 #ifdef USE_DOCTEST
   #define DOCTEST_CONFIG_IMPLEMENT_WITH_MAIN
   #include <doctest/doctest.h>
+  // doctest 禁止在 CHECK 內直接使用 && / ||（static_assert "Expression Too Complex"）。
+  // 整個運算式加括號後視為單一 bool 運算元，行為不變且可保留 `CHECK(a && b == c)` 寫法。
+  #undef CHECK
+  #define CHECK(...) DOCTEST_CHECK((__VA_ARGS__))
 #else
   #include <cmath>
   #include <iostream>
@@ -8,6 +12,13 @@
   #define CHECK(expr) do { if (!(expr)) { throw std::runtime_error("CHECK failed: " #expr); } } while (0)
 #endif
 
+#include <cmath>
+#include <filesystem>
+#include <fstream>
+#include <string>
+
+#include "config/ConfigLoader.hpp"
+#include "render/BackgroundLayout.hpp"
 #include "core/Easing.hpp"
 #include "core/FixedTimestep.hpp"
 #include "core/Utf8Codepoints.hpp"
@@ -182,6 +193,103 @@ void testFourStepInteractiveTutorial() {
     CHECK(tut.step == gta::sim::TutorialStep::FreePractice);
 }
 
+bool nearf(float a, float b, float eps = 1e-3f) { return std::fabs(a - b) <= eps; }
+
+void testBackgroundLayoutFromRoadGeometry() {
+    const gta::sim::RoadGeometry g;                       // 1280x720, horizonY=215
+    const auto L = gta::render::BackgroundLayout::from(g);
+    CHECK(L.skyRect().w == 1280.0f && L.skyRect().h == 215.0f);
+    CHECK(L.groundRect().y == 215.0f && L.groundRect().h == 505.0f);
+    CHECK(L.menuRect().w == 1280.0f && L.menuRect().h == 720.0f);
+}
+
+void testCardThumbRect() {
+    const auto L = gta::render::BackgroundLayout::from(gta::sim::RoadGeometry{});
+    // 真實卡片：r = {56 + i*(278+18), 214, 278, 440}
+    const auto t0 = L.cardThumbRect({56.0f, 214.0f, 278.0f, 440.0f});
+    CHECK(t0.x == 70.0f && t0.y == 298.0f);
+    CHECK(t0.w == 250.0f && t0.h == 140.0f);              // 278 - 28 = 250
+    const auto t3 = L.cardThumbRect({56.0f + 3 * 296.0f, 214.0f, 278.0f, 440.0f});
+    CHECK(t3.x == 958.0f);
+}
+
+void testSkyWindow() {
+    const auto L = gta::render::BackgroundLayout::from(gta::sim::RoadGeometry{});
+    // 2048x256 tile：s = 215/256，srcW = 1280/s ≈ 1524.09
+    const auto a = L.skyWindow(2048.0f, 256.0f, 0.0f, 0.0f, 0.02f, 0.25f);
+    CHECK(a.tiled);
+    CHECK(nearf(a.src.x, 0.0f));
+    CHECK(nearf(a.src.w, 1280.0f * 256.0f / 215.0f, 0.01f));
+    CHECK(a.dst.w == 1280.0f && a.dst.h == 215.0f);
+    // 負位移與超大距離都要 wrap 回 [0, texW)
+    const auto b = L.skyWindow(2048.0f, 256.0f, 0.0f, -374.0f, 0.0f, 0.25f);
+    CHECK(b.src.x >= 0.0f && b.src.x < 2048.0f);
+    const auto c = L.skyWindow(2048.0f, 256.0f, 100000.0f, 0.0f, 0.02f, 0.25f);
+    CHECK(c.src.x >= 0.0f && c.src.x < 2048.0f);
+    // 1280x215 單張圖：不可捲動，整張貼滿
+    const auto d = L.skyWindow(1280.0f, 215.0f, 5000.0f, 300.0f, 0.02f, 0.25f);
+    CHECK(!d.tiled);
+    CHECK(d.src.x == 0.0f && d.src.w == 1280.0f);
+}
+
+void testRoadStripGeometry() {
+    const gta::sim::RoadGeometry g;
+    const gta::sim::RoadCurveLUT zero{};                  // 全 0 → 直路
+    const auto first = gta::render::roadStrip(g, zero, 0, 56);
+    CHECK(first.yTop == 215.0f);
+    CHECK(first.rwTop == 210.0f);
+    CHECK(first.cxTop == 640.0f);
+    const auto last = gta::render::roadStrip(g, zero, 55, 56);
+    CHECK(nearf(last.yBot, 721.0f));                      // 720 + 1.0f 防縫隙
+    CHECK(nearf(last.rwBot, 1080.0f));
+    const auto s10 = gta::render::roadStrip(g, zero, 10, 56);
+    const auto s11 = gta::render::roadStrip(g, zero, 11, 56);
+    CHECK(nearf(s10.yBot - s11.yTop, 1.0f));              // 相鄰條帶重疊 1px
+    gta::sim::RoadCurveLUT bent{};
+    for (int i = 0; i < gta::sim::RoadCurveLUT::kSlices; ++i) {
+        bent.offsetAtPIndex[static_cast<size_t>(i)] = 10.0f * static_cast<float>(i);
+    }
+    const auto m = gta::render::roadStrip(g, bent, 28, 56);
+    CHECK(nearf(m.cxTop, 640.0f + bent.offsetAtP(28.0f / 56.0f)));
+}
+
+void testBackgroundConfigParse() {
+    namespace fs = std::filesystem;
+    const fs::path p = fs::temp_directory_path() / "gta_bg_cfg_test.json";
+    {
+        std::ofstream o(p);
+        o << R"({"stages":[
+              {"id":"s1","sky_image":"assets/backgrounds/sky_stage_1.png",
+               "ground_image":"assets/backgrounds/ground_stage_1.png",
+               "card_thumb_image":"assets/backgrounds/thumb_stage_1.png",
+               "sky_scroll_rate":0.5,"sky_parallax_factor":0.1},
+              {"id":"s2"}
+            ],
+            "background":{"menu_image":"assets/backgrounds/menu_bg.png","enable_sky_image":false}})";
+    }
+    gta::config::ConfigLoader loader(p);
+    gta::config::GameConfig cfg;
+    std::string err;
+    const bool ok = loader.load(cfg, err);
+    CHECK(ok);
+    CHECK(cfg.stages.size() == 2);
+    if (ok && cfg.stages.size() == 2) {
+        CHECK(cfg.stages[0].skyImage == "assets/backgrounds/sky_stage_1.png");
+        CHECK(nearf(cfg.stages[0].skyScrollRate, 0.5f));
+        // 欄位缺失 → 空字串 / 預設值（= 走原程式繪製路徑）
+        CHECK(cfg.stages[1].skyImage.empty());
+        CHECK(cfg.stages[1].groundImage.empty());
+        CHECK(cfg.stages[1].cardThumbImage.empty());
+        CHECK(nearf(cfg.stages[1].skyScrollRate, 0.02f));
+        CHECK(nearf(cfg.stages[1].skyParallaxFactor, 0.25f));
+        CHECK(cfg.background.menuImage == "assets/backgrounds/menu_bg.png");
+        CHECK(!cfg.background.enableSkyImage);
+        CHECK(cfg.background.enableGroundImage);          // 未寫 → 預設 true
+    }
+    std::error_code ec;
+    fs::remove(p, ec);
+}
+
 } // namespace
 
 #ifdef USE_DOCTEST
@@ -196,6 +304,11 @@ TEST_CASE("3-Phase Campus Police pursuit overtake & intercept") { testThreePhase
 TEST_CASE("Dual-mode scoring, shield/HP & 4 RunOutcomes") { testDualModeScoringAndOutcomes(); }
 TEST_CASE("C1 Track boundary continuity & OutRun per-strip LUT") { testC1TrackContinuityAndOutRunLUT(); }
 TEST_CASE("4-Step Interactive Tutorial progression") { testFourStepInteractiveTutorial(); }
+TEST_CASE("BackgroundLayout derives its rects from RoadGeometry") { testBackgroundLayoutFromRoadGeometry(); }
+TEST_CASE("Card thumb rect matches real stage cards (250x140)") { testCardThumbRect(); }
+TEST_CASE("skyWindow keeps aspect, wraps source X, degrades for narrow textures") { testSkyWindow(); }
+TEST_CASE("roadStrip matches Projection mapping and keeps +1px overlap") { testRoadStripGeometry(); }
+TEST_CASE("StageDef/BackgroundConfig image fields parse and default to empty") { testBackgroundConfigParse(); }
 #else
 int main() {
     testFixedTimestep();
@@ -209,7 +322,12 @@ int main() {
     testDualModeScoringAndOutcomes();
     testC1TrackContinuityAndOutRunLUT();
     testFourStepInteractiveTutorial();
-    std::cout << "[PASS] All 11 M4 pure-C++17 headless unit tests succeeded!\n";
+    testBackgroundLayoutFromRoadGeometry();
+    testCardThumbRect();
+    testSkyWindow();
+    testRoadStripGeometry();
+    testBackgroundConfigParse();
+    std::cout << "[PASS] All 16 M4 pure-C++17 headless unit tests succeeded!\n";
     return 0;
 }
 #endif

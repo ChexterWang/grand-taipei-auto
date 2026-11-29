@@ -265,6 +265,12 @@
       }
     ]
   },
+  "background": {
+    "menu_image": "assets/backgrounds/menu_bg.png",
+    "enable_sky_image": true,
+    "enable_ground_image": true,
+    "enable_menu_image": true
+  },
   "stages": [
     {
       "id": "stage_1",
@@ -280,6 +286,11 @@
       "sky_bot": "#2d4f8e",
       "road_color": "#2f343f",
       "side_theme": "palms",
+      "sky_image": "assets/backgrounds/sky_stage_1.png",
+      "ground_image": "assets/backgrounds/ground_stage_1.png",
+      "card_thumb_image": "assets/backgrounds/thumb_stage_1.png",
+      "sky_scroll_rate": 0.02,
+      "sky_parallax_factor": 0.25,
       "spawn_interval_sec": 1.25,
       "bullet_rate": 0.45,
       "track_segments": [
@@ -321,6 +332,11 @@
       "sky_bot": "#302b63",
       "road_color": "#282b36",
       "side_theme": "neon_city",
+      "sky_image": "assets/backgrounds/sky_stage_2.png",
+      "ground_image": "assets/backgrounds/ground_stage_2.png",
+      "card_thumb_image": "assets/backgrounds/thumb_stage_2.png",
+      "sky_scroll_rate": 0.02,
+      "sky_parallax_factor": 0.25,
       "spawn_interval_sec": 0.95,
       "bullet_rate": 0.7,
       "track_segments": [
@@ -362,6 +378,11 @@
       "sky_bot": "#31572c",
       "road_color": "#343a40",
       "side_theme": "mountain_forest",
+      "sky_image": "assets/backgrounds/sky_stage_3.png",
+      "ground_image": "assets/backgrounds/ground_stage_3.png",
+      "card_thumb_image": "assets/backgrounds/thumb_stage_3.png",
+      "sky_scroll_rate": 0.02,
+      "sky_parallax_factor": 0.25,
       "spawn_interval_sec": 0.85,
       "bullet_rate": 0.85,
       "track_segments": [
@@ -403,6 +424,11 @@
       "sky_bot": "#b85d19",
       "road_color": "#4a3b2c",
       "side_theme": "desert_storm",
+      "sky_image": "assets/backgrounds/sky_stage_4.png",
+      "ground_image": "assets/backgrounds/ground_stage_4.png",
+      "card_thumb_image": "assets/backgrounds/thumb_stage_4.png",
+      "sky_scroll_rate": 0.02,
+      "sky_parallax_factor": 0.25,
       "spawn_interval_sec": 0.65,
       "bullet_rate": 1.0,
       "track_segments": [

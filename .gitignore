@@ -88,3 +88,6 @@ assets/**/*.kra
 game_config.local.json
 *.local.json
 *.local
+
+# ---------- Dear ImGui 執行期視窗配置 ----------
+imgui.ini

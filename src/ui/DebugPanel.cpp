@@ -54,6 +54,17 @@ void drawM1DebugPanel(
         ImGui::Checkbox("Show Transition Portrait", &uiState.showPortraitCard);
         ImGui::SliderFloat("Manual Curve Bias", &uiState.manualCurveBias, -1.0f, 1.0f);
         ImGui::Separator();
+        ImGui::Text("Background images (effective = config AND checkbox)");
+        ImGui::BeginDisabled(!cfg.background.enableSkyImage);
+        ImGui::Checkbox("Use Sky Image", &uiState.useSkyImage);
+        ImGui::EndDisabled();
+        ImGui::BeginDisabled(!cfg.background.enableGroundImage);
+        ImGui::Checkbox("Use Ground Image", &uiState.useGroundImage);
+        ImGui::EndDisabled();
+        ImGui::BeginDisabled(!cfg.background.enableMenuImage);
+        ImGui::Checkbox("Use Menu Image", &uiState.useMenuImage);
+        ImGui::EndDisabled();
+        ImGui::Separator();
 
         ImGui::Text("Live Physics Tuning (Save -> game_config.json)");
         ImGui::SliderFloat("Lane Damping", &cfg.physics.laneSwitchDamping, 4.0f, 20.0f);

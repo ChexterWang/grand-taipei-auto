@@ -814,9 +814,11 @@ TEST_CASE("StageDef/BackgroundConfig image fields parse and default to empty") {
 }
 ```
 
-> `test_core_sim.cpp` 同時支援非 doctest 的 fallback 巨集（檔案開頭 `#ifdef USE_DOCTEST`）；
-> 上面用了 `doctest::Approx` / `REQUIRE`，請把新測試放在 `#ifdef USE_DOCTEST` 區塊內，
-> 或在 fallback 巨集補上等價定義，避免非 doctest 編譯失敗。
+> **實作時的調整（Phase 0 完成後補記）**：`test_core_sim.cpp` 同時支援非 doctest 的 fallback 巨集，
+> 因此實作版改用共用 `CHECK` 與 `nearf()`（不使用 `doctest::Approx` / `REQUIRE`），測試函式寫成一般函式後
+> 由 `TEST_CASE` 與 fallback `main()` 各呼叫一次。另外 doctest 禁止在 `CHECK` 內直接用 `&&`，
+> 檔案開頭改以 `#define CHECK(...) DOCTEST_CHECK((__VA_ARGS__))` 包住整個運算式
+> （既有測試本來就有 `CHECK(a && b)`，不加這個巨集在 MSVC 上無法編譯）。
 > `ConfigLoader::load` 對缺漏欄位寬容（皆為 `contains`/`value` 判斷），最小 JSON 即可載入。
 
 執行：
