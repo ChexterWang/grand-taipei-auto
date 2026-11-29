@@ -1,6 +1,6 @@
 # 背景畫面載入分析（Grand Taipei Auto — M4）
 
-> 調查日期：自動分析 · 專案：`grand_taipei_auto_m4`（純 C++17 + raylib 5.5 + EnTT + Dear ImGui）
+> 調查日期：2026-11-29（以原始碼行號與 `screenshots/` 截圖為準） · 專案：`grand_taipei_auto_m4`（純 C++17 + raylib 5.5 + EnTT + Dear ImGui）
 
 ## 0. 一句話結論
 
@@ -14,10 +14,13 @@
 assets/audio/     9 個 .wav
 assets/config/    game_config.json
 assets/fonts/     NotoSansTC-Bold.otf, ui_charset.txt
-assets/sprites/   11 個 .png（無任何 background / sky / tile 圖）
+assets/sprites/   12 個 .png（無任何 background / sky / tile 圖）
 ```
 
-全專案搜尋 `background` / `bg_` / `skybox` 僅命中 `src/main.cpp:1057` 的 `ClearBackground()`，
+> 資料夾內為 12 個 PNG；執行期實際被 `AssetManager` 載入（快取）的張數以
+> `loadedTextureCount()`（Debug 面板顯示）實測為準，並非一定等於 12。
+
+全專案（`src/`、`assets/config/`）以不分大小寫搜尋 `background` / `bg_` / `skybox`，紋理載入相關僅命中 `src/main.cpp:1057` 的 `ClearBackground()`，
 無任何背景紋理載入呼叫。
 
 ---
@@ -65,13 +68,13 @@ ClearBackground(Color{9, 13, 22, 255});   // 深藍黑 #090D16
 | 層 | 程式碼 | raylib 呼叫 | 顏色來源 |
 |---|---|---|---|
 | 天空 | `main.cpp:152` | `DrawRectangleGradientV(0, 0, W, horizonY, skyTopHex, skyBotHex)` | `stage.skyTopHex` / `stage.skyBotHex` |
-| 地面 | `main.cpp:156-158` | `DrawRectangle(0, horizonY, W, H-horizonY, groundCol)` | 硬編碼：`sideTheme=="desert_storm"` → `{92,64,40}`，否則 `{28,38,46}` |
-| 道路 | `main.cpp:163-200` | 56 條梯形帶（`kStrips=56`），每帶 `drawTrap()` = 2×`DrawTriangle` | `stage.roadHex` 交錯 `{38,43,52}` |
+| 地面 | `main.cpp:156-159` | `DrawRectangle(0, horizonY, W, H-horizonY, groundCol)` | 硬編碼：`sideTheme=="desert_storm"` → `{92,64,40}`，否則 `{28,38,46}` |
+| 道路 | `main.cpp:163-195` | 56 條梯形帶（`kStrips=56`），每帶 `drawTrap()` = 2×`DrawTriangle` | `stage.roadHex` 交錯 `{38,43,52}` |
 | ├ 路緣 | 寬度 `rw*0.54` | 同上 | 紅 `{220,38,38}` / 白 `{241,245,249}` 交錯 |
 | ├ 柏油 | 寬度 `rw*0.50` | 同上 | `roadHex` / `{38,43,52}` 交錯 |
 | ├ 中心黃線 | 固定 ±3px | 同上 | `{250,204,21}` |
 | └ 車道白線 | `rw*0.25 ± 2px`（僅 `band==0`） | 同上 | `{226,232,240}` |
-| 終點線 | `main.cpp:202-216` | 2×12 棋盤格 `DrawRectangle` | `WHITE` / `{15,23,42}` |
+| 終點線 | `main.cpp:197-212` | 2×12 棋盤格 `DrawRectangle` | `WHITE` / `{15,23,42}` |
 
 **彎道效果**：每帶中心 `cx = W*0.5 + lut.offsetAtP(p)`，`lut` 由
 `roadGeo.buildCurveLUT(track, car.distanceM, ...)`（`main.cpp:1049`）逐幀建立。
@@ -89,7 +92,7 @@ s.roadHex   = st.value("road_color", "#2f343f");
 s.sideTheme = st.value("side_theme", "palms");
 ```
 
-HEX → `Color` 轉換：`gta::assets::parseHexColor()`（`src/assets/AssetManager.cpp:112`，
+HEX → `Color` 轉換：`gta::assets::parseHexColor()`（`src/assets/AssetManager.cpp:110`，
 用 `std::sscanf("%02x%02x%02x")`）。
 
 ### 3.3 四關卡背景參數一覽
@@ -126,6 +129,10 @@ HEX → `Color` 轉換：`gta::assets::parseHexColor()`（`src/assets/AssetManag
 
 ## 5. 若要改用真實背景圖片
 
+> 完整的設計、規格與驗證流程見 `docs/BACKGROUND_TEXTURE_PLAN.md`。本節僅為最小示意；
+> 其中天空取樣（等比縮放、`REPEAT`、視差）已在該計畫的 `BackgroundLayout::skyWindow()` 中修正，
+> 下方 `DrawTexturePro` 範例會把整張圖拉伸進 `W × horizonY`，只適用於**不捲動的 1280×215 單張圖**。
+
 1. 放入圖檔，例如 `assets/backgrounds/stage_1_sky.png`。
 2. 在 `GameConfig.hpp` 的 `StageDef` 增加 `std::string skyImage;`，
    於 `ConfigLoader.cpp:159` 附近讀取 `"sky_image"` 欄位。
@@ -155,13 +162,13 @@ if (const Texture2D* sky = assets.getTexture(stage.skyImage, false)) {
 |---|---|
 | 清屏色 | `src/main.cpp:1057` |
 | 選單背景 | `src/main.cpp:123` |
-| 遊戲中天空/地面/道路 | `src/main.cpp:140`（天空 152、地面 156、道路 163、終點線 202） |
+| 遊戲中天空/地面/道路 | `src/main.cpp:140`（天空 152、地面 156、道路 163、終點線 197） |
 | 背景呼叫點 | `src/main.cpp:1060, 1090, 1095, 1128, 1185, 1223, 1463` |
 | 背景色設定值 | `assets/config/game_config.json:279-282, 320-323, 361-364, 402-405`（`sky_top`/`sky_bot`/`road_color`/`side_theme`） |
 | 設定值解析 | `src/config/ConfigLoader.cpp:159-162` |
 | 設定值預設 | `src/config/GameConfig.hpp:100-103` |
 | 紋理載入 | `src/assets/AssetManager.cpp:10` |
-| HEX 轉色 | `src/assets/AssetManager.cpp:112` |
+| HEX 轉色 | `src/assets/AssetManager.cpp:110` |
 | 路邊景物 | `src/main.cpp:508`（生成）、`1240-1265`（繪製）、`game_config.json:57` |
 | 霧氣覆蓋 | `src/main.cpp:1343` |
 
@@ -207,7 +214,7 @@ DrawRectangleGradientV(r.x + 14, r.y + 84, r.width - 28, 140,
 |---|---|---|---|
 | 紅框（上半部） | `main.cpp:152` 天空漸層 | 頂 y=45 → `(22,36,71)`；底 y=259 → `(45,79,142)` | `#162447` / `#2d4f8e` ✅✅ |
 | 紅框下緣 | 地平線 `horizonY` | 截圖 y=260 → 遊戲 y=216 | `Projection.hpp:37` `horizonY = 215.0f` ✅ |
-| 左/右青色橢圓 | `main.cpp:156-158` 地面 | 圈內 `(28,38,46)` | `Color{28,38,46}`（非 desert 分支）✅ |
+| 左/右青色橢圓 | `main.cpp:156-159` 地面 | 圈內 `(28,38,46)` | `Color{28,38,46}`（非 desert 分支）✅ |
 
 道路（水平掃描 y=300/600、垂直掃描 x=495）：
 
