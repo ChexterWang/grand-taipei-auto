@@ -23,6 +23,7 @@ struct M1DebugState {
     size_t particleCount   = 0;
     sim::TrackSample trackSample{};
     std::string statusMsg;
+    int testScorePopupDelta = 0;     // 面板按鈕設定，由主迴圈讀取後清 0：只測跳字外觀，不改實際分數
 };
 
 void drawM1DebugPanel(

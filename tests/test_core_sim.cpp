@@ -19,6 +19,7 @@
 
 #include "config/ConfigLoader.hpp"
 #include "render/BackgroundLayout.hpp"
+#include "render/ScorePopup.hpp"
 #include "core/Easing.hpp"
 #include "core/FixedTimestep.hpp"
 #include "core/Utf8Codepoints.hpp"
@@ -305,6 +306,61 @@ void testTutorialHudVisibility() {
 
 bool nearf(float a, float b, float eps = 1e-3f) { return std::fabs(a - b) <= eps; }
 
+// B1：分數跳字的生命週期、疊放與彈跳倍率
+void testScorePopups() {
+    using namespace gta::render;
+    std::vector<ScorePopup> pops;
+
+    // delta 為 0（例如分數已在 0 又被扣分）不產生跳字
+    pushScorePopup(pops, 100.0f, 200.0f, 0);
+    CHECK(pops.empty());
+
+    // 加分與扣分都會產生；扣分以負號辨識
+    pushScorePopup(pops, 100.0f, 200.0f, 450, 3);
+    CHECK(pops.size() == 1);
+    CHECK(pops[0].delta == 450);
+    CHECK(pops[0].combo == 3);
+    CHECK(pops[0].stackIdx == 0);
+    CHECK(pops[0].ttl == kScorePopupLifeSec);
+
+    // 0.25 秒內連續產生：第二則往上疊
+    stepScorePopups(pops, 0.1f);
+    pushScorePopup(pops, 100.0f, 200.0f, -500);
+    CHECK(pops.size() == 2);
+    CHECK(pops[1].delta < 0);
+    CHECK(pops[1].stackIdx == 1);
+
+    // 超過疊放時間窗後再產生，不再疊（第一則已過 0.3 秒；第二則剛產生所以仍算在窗內）
+    stepScorePopups(pops, 0.2f);
+    pushScorePopup(pops, 100.0f, 200.0f, 150);
+    CHECK(pops.size() == 3);
+    CHECK(pops[2].stackIdx == 1); // 只有第二則仍在 0.25 秒窗內
+
+    // 上飄進度與淡出
+    ScorePopup fresh;
+    fresh.ttl = fresh.maxTtl = kScorePopupLifeSec;
+    CHECK(nearf(scorePopupRise(fresh), 0.0f));
+    CHECK(nearf(scorePopupAlpha(fresh), 1.0f));
+    ScorePopup dying = fresh;
+    dying.ttl = 0.0f;
+    CHECK(nearf(scorePopupRise(dying), 1.0f));
+    CHECK(nearf(scorePopupAlpha(dying), 0.0f));
+    ScorePopup fading = fresh;
+    fading.ttl = kScorePopupFadeSec * 0.5f;
+    CHECK(nearf(scorePopupAlpha(fading), 0.5f));
+
+    // 生命結束後全部清空
+    stepScorePopups(pops, kScorePopupLifeSec + 0.1f);
+    CHECK(pops.empty());
+
+    // 分數面板彈跳：開頭、結尾為 1.0，中途放大但不超過 1.25
+    CHECK(nearf(scoreBounceScale(0.0f), 1.0f));
+    CHECK(nearf(scoreBounceScale(kScoreBounceSec), 1.0f));
+    const float mid = scoreBounceScale(kScoreBounceSec * 0.5f);
+    CHECK(mid > 1.2f);
+    CHECK(mid <= 1.25f + 1e-4f);
+}
+
 void testBackgroundLayoutFromRoadGeometry() {
     const gta::sim::RoadGeometry g;                       // 1280x720, horizonY=215
     const auto L = gta::render::BackgroundLayout::from(g);
@@ -416,6 +472,7 @@ TEST_CASE("C1 Track boundary continuity & OutRun per-strip LUT") { testC1TrackCo
 TEST_CASE("4-Step Interactive Tutorial progression") { testFourStepInteractiveTutorial(); }
 TEST_CASE("Tutorial step-clear banner countdown (C4)") { testTutorialClearBanner(); }
 TEST_CASE("Tutorial HUD elements unlock step by step (C5)") { testTutorialHudVisibility(); }
+TEST_CASE("Score popups: lifetime, stacking, fade and bounce (B1)") { testScorePopups(); }
 TEST_CASE("BackgroundLayout derives its rects from RoadGeometry") { testBackgroundLayoutFromRoadGeometry(); }
 TEST_CASE("Card thumb rect matches real stage cards (250x140)") { testCardThumbRect(); }
 TEST_CASE("skyWindow keeps aspect, wraps source X, degrades for narrow textures") { testSkyWindow(); }
@@ -436,12 +493,13 @@ int main() {
     testFourStepInteractiveTutorial();
     testTutorialClearBanner();
     testTutorialHudVisibility();
+    testScorePopups();
     testBackgroundLayoutFromRoadGeometry();
     testCardThumbRect();
     testSkyWindow();
     testRoadStripGeometry();
     testBackgroundConfigParse();
-    std::cout << "[PASS] All 18 M4 pure-C++17 headless unit tests succeeded!\n";
+    std::cout << "[PASS] All 19 M4 pure-C++17 headless unit tests succeeded!\n";
     return 0;
 }
 #endif

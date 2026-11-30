@@ -22,6 +22,7 @@
 #include "core/Utf8Codepoints.hpp"
 #include "render/BackgroundLayout.hpp"
 #include "render/ParticleSystem.hpp"
+#include "render/ScorePopup.hpp"
 #include "render/SpriteRenderer.hpp"
 #include "sim/CarPhysics.hpp"
 #include "sim/CollisionSystem.hpp"
@@ -564,11 +565,24 @@ int main() {
     float stallTimer       = 0.0f;
     std::string toastText;
     float toastTtl         = 0.0f;
+    std::vector<gta::render::ScorePopup> scorePopups; // B1：加扣分浮動跳字
+    float scoreBounceSec   = 0.0f;                    // B1：分數面板彈跳剩餘秒數
+    bool scoreBounceNegative = false;                 // 最近一次是扣分（彈跳時閃紅而不是閃白）
     gta::sim::RoadCurveLUT frameCurveLUT{};
 
     auto pushToast = [&](const std::string& msg, float dur = 1.8f) {
         toastText = msg;
         toastTtl  = dur;
+    };
+
+    // B1：一次性加扣分事件的視覺回饋。delta 用「事件前後的實際分數差」（扣分被夾在 0 時會小於 500，為 0 則不顯示）。
+    // 不要對每幀累積的距離分數呼叫，否則分數面板會一直彈。
+    auto onScoreEvent = [&](int delta, int combo = 0) {
+        if (delta == 0) return;
+        const auto anchor = roadGeo.projectWithLUT(car.laneX, 1.15f, frameCurveLUT);
+        gta::render::pushScorePopup(scorePopups, anchor.screenX, anchor.screenY - 110.0f, delta, combo);
+        scoreBounceSec      = gta::render::kScoreBounceSec;
+        scoreBounceNegative = (delta < 0);
     };
 
     auto getStage = [&](int idx) -> const gta::config::StageDef& {
@@ -619,6 +633,8 @@ int main() {
         speedFlashTimer  = 0.0f;
         speedCamCooldown = 1.5f;
         stallTimer       = 0.0f;
+        scorePopups.clear();
+        scoreBounceSec   = 0.0f;
 
         seedProps(st);
         frameCurveLUT = roadGeo.buildCurveLUT(track, car.distanceM, debugUi.manualCurveBias);
@@ -653,6 +669,8 @@ int main() {
         }
 
         endingBannerTimer = 1.65f;
+        scorePopups.clear(); // 結局定格時不留半途的跳字與彈跳
+        scoreBounceSec    = 0.0f;
         scene = AppScene::EndingBanner;
     };
 
@@ -871,6 +889,7 @@ int main() {
                     if (pRes.escapedPursuit && !tutorial.active) {
                         audio.playPowerup();
                         runStats.score += 800;
+                        onScoreEvent(800);
                         pushToast("成功甩開追捕校警！逃脫獎勵 +800！", 2.0f);
                     }
                     if (pRes.caughtPlayer && !tutorial.active && runStats.invincibleTimer <= 0.0f) {
@@ -996,12 +1015,13 @@ int main() {
                                     const auto tmpLut = roadGeo.buildCurveLUT(track, car.distanceM, debugUi.manualCurveBias);
                                     const auto pProj = roadGeo.projectWithLUT(car.laneX, 1.15f, tmpLut);
                                     particles.emitGrazeBurst(pProj.screenX, pProj.screenY - 50.0f);
-                                    pushToast(TextFormat("GRAZE 擦彈 x%d！+%d", runStats.combo, pts), 1.2f);
+                                    // 擦彈改由浮動跳字顯示（含連擊數），不再用 toast，toast 留給規則訊息
+                                    onScoreEvent(pts, runStats.combo);
                                 } else if (outcome == gta::sim::ContactOutcome::Hit) {
                                     ob->hit = true;
                                     if (runStats.invincibleTimer > 0.0f || tutorial.active) {
                                         audio.playPowerup();
-                                        pushToast(tutorial.active ? "練習模式無傷緩衝！" : "無敵鳴笛撞飛障礙 +400！", 1.2f);
+                                        pushToast(tutorial.active ? "練習模式無傷緩衝！" : "無敵鳴笛撞飛障礙！", 1.2f); // 原本寫「+400」但程式沒有加分；計分規則留待 Stage 2
                                         toDestroy.push_back(e);
                                     } else if (ob->isHard) {
                                         audio.playCrash();
@@ -1022,7 +1042,9 @@ int main() {
                                         audio.playCrash();
                                         car.shakeTimer = 0.14f;
                                         car.speedKmh  *= (1.0f - (def ? def->speedLossPct : 0.18f));
+                                        const int scoreBeforeImpact = runStats.score;
                                         const auto imp = gta::sim::resolveSoftImpact(runStats, ob->isProtectedAnimal, def ? def->bounty : 600);
+                                        onScoreEvent(runStats.score - scoreBeforeImpact, runStats.mode == gta::sim::GameMode::Villain ? runStats.combo : 0);
                                         gta::sim::addWantedHeat(pursuit, imp.wantedHeat);
                                         if (runStats.mode == gta::sim::GameMode::Villain) {
                                             pushToast(TextFormat("惡棍連擊 x%d！賞金 +%d（校警通緝上升！）", runStats.combo, imp.scoreDelta), 1.6f);
@@ -1063,6 +1085,7 @@ int main() {
                                             isRedLight = false;
                                         } else if (runStats.mode == gta::sim::GameMode::Normal) {
                                             runStats.score += 1000;
+                                            onScoreEvent(1000);
                                             runStats.shield = std::min(3, runStats.shield + 1);
                                             pushToast("完美紅燈停讓行人！+1000 分並充能護盾！", 2.0f);
                                         }
@@ -1127,6 +1150,8 @@ int main() {
                     }
 
                     particles.update(fdt);
+                    gta::render::stepScorePopups(scorePopups, fdt);
+                    if (scoreBounceSec > 0.0f) scoreBounceSec = std::max(0.0f, scoreBounceSec - fdt);
                     if (toastTtl > 0.0f) toastTtl = std::max(0.0f, toastTtl - fdt);
                 }
 
@@ -1453,6 +1478,30 @@ int main() {
                 DrawRectangleLinesEx(Rectangle{0, 0, W, H}, 10.0f, sirenGlow);
             }
 
+            // B1：加扣分浮動跳字（畫在 EndMode2D 之後，畫面震動時文字不會跟著抖）
+            if (scene == AppScene::Playing) {
+                for (const auto& p : scorePopups) {
+                    const bool neg   = (p.delta < 0);
+                    const float a    = gta::render::scorePopupAlpha(p);
+                    const float rise = gta::render::scorePopupRise(p);
+                    const Color col  = neg ? Color{248, 113, 113, 255} : Color{250, 204, 21, 255};
+                    const char* txt  = neg ? TextFormat("%d", p.delta) : TextFormat("+%d", p.delta);
+                    const float size = 34.0f;
+                    const Vector2 tsz = MeasureTextEx(assets.uiFont(), txt, size, 1.0f);
+                    const float px = p.x - tsz.x * 0.5f;
+                    const float py = p.y - 70.0f * rise - static_cast<float>(p.stackIdx) * 36.0f;
+                    DrawTextEx(assets.uiFont(), txt, Vector2{px + 2.0f, py + 2.0f}, size, 1.0f, Fade(BLACK, 0.75f * a));
+                    DrawTextEx(assets.uiFont(), txt, Vector2{px, py}, size, 1.0f, Fade(col, a));
+                    if (p.combo >= 2) {
+                        const char* cmb = TextFormat("COMBO x%d", p.combo);
+                        const Vector2 csz = MeasureTextEx(assets.uiFont(), cmb, 18.0f, 1.0f);
+                        const float cx = p.x - csz.x * 0.5f;
+                        DrawTextEx(assets.uiFont(), cmb, Vector2{cx + 1.0f, py + 36.0f}, 18.0f, 1.0f, Fade(BLACK, 0.75f * a));
+                        DrawTextEx(assets.uiFont(), cmb, Vector2{cx, py + 35.0f}, 18.0f, 1.0f, Fade(WHITE, a));
+                    }
+                }
+            }
+
             // C5：教學中依步驟逐一顯示 HUD 元件，正式關卡全部顯示。
             // 新出現的元件在前 1.5 秒畫一圈金色脈動外框，讓玩家知道是新來的。
             // （左下角的 [Esc] 暫停提示、教學橫幅與 toast 不受這裡管轄，永遠顯示）
@@ -1493,7 +1542,17 @@ int main() {
             if (hud.scorePanel) {
                 DrawRectangle(static_cast<int>(W - 310), 14, 294, 92, Color{15, 23, 42, 225});
                 DrawRectangleLines(static_cast<int>(W - 310), 14, 294, 92, GOLD);
-                DrawTextEx(assets.uiFont(), TextFormat("SCORE: %d", runStats.score), Vector2{W - 294, 24}, 26, 1, GOLD);
+                // B1：加扣分時分數放大彈跳並閃色（加分閃白、扣分閃紅），之後回到金色
+                const float bounce     = gta::render::scoreBounceScale(scoreBounceSec);
+                const float flash      = (scoreBounceSec > 0.0f) ? (scoreBounceSec / gta::render::kScoreBounceSec) : 0.0f;
+                const Color flashTo    = scoreBounceNegative ? Color{248, 113, 113, 255} : WHITE;
+                const Color scoreColor = Color{
+                    static_cast<unsigned char>(GOLD.r + (flashTo.r - GOLD.r) * flash),
+                    static_cast<unsigned char>(GOLD.g + (flashTo.g - GOLD.g) * flash),
+                    static_cast<unsigned char>(GOLD.b + (flashTo.b - GOLD.b) * flash), 255};
+                const float scoreSize  = 26.0f * bounce;
+                DrawTextEx(assets.uiFont(), TextFormat("SCORE: %d", runStats.score),
+                           Vector2{W - 294, 24 - (scoreSize - 26.0f) * 0.5f}, scoreSize, 1, scoreColor);
                 DrawTextEx(assets.uiFont(), TextFormat("罰單：%d 張 ($%d)", runStats.tickets, runStats.finesNtd),
                            Vector2{W - 294, 62}, 19, 1, Color{251, 113, 133, 255});
                 unlockGlow(hudNew.scorePanel, Rectangle{W - 310, 14, 294, 92});
@@ -1676,6 +1735,10 @@ int main() {
             debugUi.particleCount  = particles.activeCount();
             bool stageChanged = false;
             gta::ui::drawM1DebugPanel(debugUi, cfg, configLoader, assets, car, stageChanged);
+            if (debugUi.testScorePopupDelta != 0) {
+                onScoreEvent(debugUi.testScorePopupDelta, debugUi.testScorePopupDelta > 0 ? 3 : 0);
+                debugUi.testScorePopupDelta = 0;
+            }
             if (stageChanged) {
                 selectedStageIdx = debugUi.selectedStageIdx;
                 startStageRun(false);

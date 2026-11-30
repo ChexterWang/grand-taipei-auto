@@ -24,6 +24,12 @@ void drawM1DebugPanel(
         ImGui::Text("Textures: %zu | Font: %s",
                     assets.loadedTextureCount(),
                     assets.hasCustomFont() ? "CJK OK" : "ASCII Fallback");
+        // B1：只預覽跳字與分數彈跳外觀，不改實際分數（放在最上面，面板高度有限時不用捲動就點得到）
+        ImGui::Text("Score popup preview:");
+        ImGui::SameLine();
+        if (ImGui::Button("Test +450")) uiState.testScorePopupDelta = 450;
+        ImGui::SameLine();
+        if (ImGui::Button("Test -500")) uiState.testScorePopupDelta = -500;
         ImGui::Separator();
 
         if (!cfg.stages.empty()) {
