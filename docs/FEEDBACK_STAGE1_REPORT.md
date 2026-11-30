@@ -222,3 +222,35 @@ pwsh -File tools/capture_game.ps1 -Exe build/debug/GrandTaipeiAuto.exe -OutDir b
 
 **決定 7：Enter 問題**
 - 在標題畫面按 Enter，現在會直接進選關、跳過輸入 ID。你覺得這是問題還是順手？如果是問題，修法約 1 小時。
+
+---
+
+## 8. 之後的追加（2026-11-30 到 12-01）
+
+本節記錄第 7 節的試玩回饋之後發生的事。HUD 與教學的改版另開計畫 [`FEEDBACK_STAGE1_V2_PLAN.md`](FEEDBACK_STAGE1_V2_PLAN.md)，這裡只記已經完成的兩個 commit 與回饋的去向。
+
+### 8.1 `873ea81`：決定 2、5、7 的處理
+
+依試玩回饋做了三件事，都在 `src/main.cpp`：
+
+- **決定 7（Enter）**：標題畫面按 Enter 切到 ID 輸入的同一幀，ID 視窗不再把同一個 Enter 當成確認（用主迴圈幀號記下切換那一幀，ID 視窗忽略該幀的 Enter）。
+- **決定 2（Esc 提示）**：左下角 `[Esc] 暫停` 從灰色小字改成有底色與金色外框的標籤，每局前 6 秒外框脈動；toast 上移 44 px 讓位。
+- **決定 5（跳字）**：加分跳字字級 34 → 58、`COMBO` 18 → 28，上飄距離與疊放間距同步加大。
+
+`EDITED-UNVERIFIED`：本節是依 commit 內容整理，沒有重跑實機驗證。重現方式：Enter 用附錄 B 的指令（`wait:3;key:ENTER;wait:1;shot:after_enter`，預期出現 ID 輸入視窗）；Esc 標籤與跳字直接進關卡一看。
+
+決定 5 裡「你是否會想念左下角那則『擦彈 x3』文字」這點，v2 的事件 log 預設包含擦彈一行（見 V2 計畫 §4.3），所以這則文字說明會以 log 行的形式回來。
+
+### 8.2 試玩回饋與 v2 計畫
+
+使用者試玩後提出 HUD 與教學的改版想法，先做了互動 mock（`task_stage1-v2-html-mocks/`，未進版控），逐項確認後寫成 V2 計畫：血條改 6 格、事件 log 取代 toast、飄移條、GPS 拆成進度條與雷達、追捕改成畫面中間圓圈、教學第 1 步改成中央橫條。V2 計畫尚未動工；本批另決定 Stage 2（計分規則與程式同步）不併入。
+
+### 8.3 `ec625ef`：飄移集氣加快
+
+試玩回饋「飄移想要再集快一點」。三階門檻由 0.55 / 1.25 / 2.0 秒改成 **0.40 / 0.90 / 1.40 秒**（約快 28%）。改動：`assets/config/game_config.json` 的 `drift.tier1_blue_sec`、`tier2_orange_sec`、`tier3_pink_sec`，`GameConfig.hpp` 與 `ConfigLoader.cpp` 的預設值同步，`tests/test_core_sim.cpp` 新增三階邊界檢查；`tools/capture_game.ps1` 新增 `SHIFT` 鍵與 `hold:<KEY>[+<KEY>...],<秒>[,<截圖名>]`（同時按住多鍵、按住中截圖）。
+
+- `VERIFIED`：單元測試 19 個、172 個斷言全過（`ec625ef` 之前是 163 個斷言）。
+- `VERIFIED`：實機（教學、F1 面板開著、`hold:SHIFT+D+W`）0.3 s 顯示 `Drift Charge: None`、1.1 s 顯示 `SUPER ORANGE` 與橘色火花、1.7 s 顯示 `ULTRA PINK!` 與粉紅火花。舊門檻在 1.1 s 與 1.7 s 只會是藍與橘。截圖在 `build/verify/drift/`（`drift_0p3.png`、`drift_1p1.png`、`drift_1p7.png`）。
+- `UNVERIFIED`：0.6 s 的階名沒有單獨截圖（單元測試涵蓋 0.5 s 與 0.8 s 為藍）；「快多少剛好」是手感問題，要使用者玩過才知道。
+
+**觀察**：按住飄移時車會被帶到路面最右邊，正是使用者說的「甩尾會換車道」。原因是飄移時轉向速率比平常高（`steerRate` 3.05 對 2.55），不是離心力。這是教學飄移要改成「固定左彎道、不飄就撞右牆」的出發點，留到下一階段（V2 計畫 §7）。
