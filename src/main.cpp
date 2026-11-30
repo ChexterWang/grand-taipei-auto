@@ -424,6 +424,31 @@ void drawHelpOverlay(
     }
 }
 
+// Dear ImGui 1.92+ 起，AddFontDefault() 會依 (style.FontSizeBase * FontScaleMain *
+// FontScaleDpi * io.DisplayFramebufferScale) 是否 >= 15px 決定載入 bitmap 或 vector
+// 內建字型，並在第 2 幀重算一次做一致性檢查。
+// 本專案在 rlImGuiSetup() 之後把 io.FontDefault 換成 18px 的 CJK 字型，使
+// style.FontSizeBase 從「未設定（預設 13px）」變成 18px，啟發式結果由 false 翻成
+// true，因此 Debug 版會觸發：
+//   Assertion ... "AddFontDefault() font selection heuristic parameters changed ..."
+// 官方建議（imgui.h:3834 註解）自行決定並明確呼叫 AddFontDefaultVector()/Bitmap()，
+// 如此 Builder->LoadedFontDefaultAsVector 維持 -1，一致性檢查會被跳過。
+// 數值完全沿用 rlImGui 預設行為，只把「啟發式」換成「明確指定」。
+void loadImGuiDefaultFont() {
+    ImGuiIO& io = ImGui::GetIO();
+    ImFontConfig cfg;
+    cfg.SizePixels = 13.0f;
+#if !defined(__APPLE__)
+    // 與 rlImGui 內部 GetDisplayScale() 等價（raylib 5.5 只有 GetWindowScaleDPI）
+    const float dpiScale = GetWindowScaleDPI().y;
+    if (!IsWindowState(FLAG_WINDOW_HIGHDPI))
+        cfg.SizePixels = ceilf(cfg.SizePixels * dpiScale);
+    cfg.ExtraSizeScale = dpiScale;
+#endif
+    cfg.PixelSnapH = true;
+    io.Fonts->AddFontDefaultVector(&cfg);   // 明確指定 vector 字型，跳過啟發式
+}
+
 } // namespace
 
 int main() {
@@ -445,6 +470,7 @@ int main() {
     InitWindow(cfg.viewport.width, cfg.viewport.height, cfg.title.c_str());
     SetTargetFPS(cfg.viewport.fps);
     SetExitKey(KEY_NULL); // Reserve Esc for Pause/Help & Back navigation!
+    rlImGuiSetLoadFontsCallback(loadImGuiDefaultFont); // 取代 rlImGui 內建的 AddFontDefault() 啟發式
     rlImGuiSetup(true);
 
     gta::core::Utf8CodepointCollector cpCollector;
