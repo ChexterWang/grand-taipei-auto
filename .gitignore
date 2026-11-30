@@ -91,3 +91,7 @@ game_config.local.json
 
 # ---------- Dear ImGui 執行期視窗配置 ----------
 imgui.ini
+
+# --------- rsync files ----------
+rsync.env.sh
+rsync.ignore
