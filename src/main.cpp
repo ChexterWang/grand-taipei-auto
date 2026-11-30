@@ -704,7 +704,11 @@ int main() {
         }
     };
 
+    unsigned long long frameNo = 0;               // 主迴圈幀號：用來避免同一幀的按鍵被兩個畫面各處理一次
+    unsigned long long idInputOpenedFrame = ~0ull; // 標題畫面切到 ID 輸入的那一幀
+
     while (!WindowShouldClose()) {
+        ++frameNo;
         const float rawDt = GetFrameTime();
         const float W = static_cast<float>(cfg.viewport.width);
         const float H = static_cast<float>(cfg.viewport.height);
@@ -1183,6 +1187,7 @@ int main() {
             if (scene == AppScene::TitleMenu) {
                 if (uiButton(assets.uiFont(), Rectangle{810, 195, 360, 66}, "開始遊戲 [Enter]", Color{2, 132, 199, 255}, SKYBLUE, WHITE, 25) || IsKeyPressed(KEY_ENTER)) {
                     scene = AppScene::IdInput;
+                    idInputOpenedFrame = frameNo; // 同一幀稍後的 ID 視窗要忽略這次 Enter，否則會直接跳過輸入 ID
                 }
                 if (uiButton(assets.uiFont(), Rectangle{810, 279, 360, 62}, "教學與練習模式 [T]", Color{6, 95, 70, 245}, Color{52, 211, 153, 255}, WHITE, 23) || IsKeyPressed(KEY_T)) {
                     startStageRun(true);
@@ -1487,18 +1492,18 @@ int main() {
                     const float rise = gta::render::scorePopupRise(p);
                     const Color col  = neg ? Color{248, 113, 113, 255} : Color{250, 204, 21, 255};
                     const char* txt  = neg ? TextFormat("%d", p.delta) : TextFormat("+%d", p.delta);
-                    const float size = 34.0f;
+                    const float size = 58.0f; // 原本 34，使用者覺得可以再大一點
                     const Vector2 tsz = MeasureTextEx(assets.uiFont(), txt, size, 1.0f);
                     const float px = p.x - tsz.x * 0.5f;
-                    const float py = p.y - 70.0f * rise - static_cast<float>(p.stackIdx) * 36.0f;
-                    DrawTextEx(assets.uiFont(), txt, Vector2{px + 2.0f, py + 2.0f}, size, 1.0f, Fade(BLACK, 0.75f * a));
+                    const float py = p.y - 100.0f * rise - static_cast<float>(p.stackIdx) * 64.0f;
+                    DrawTextEx(assets.uiFont(), txt, Vector2{px + 3.0f, py + 3.0f}, size, 1.0f, Fade(BLACK, 0.75f * a));
                     DrawTextEx(assets.uiFont(), txt, Vector2{px, py}, size, 1.0f, Fade(col, a));
                     if (p.combo >= 2) {
                         const char* cmb = TextFormat("COMBO x%d", p.combo);
-                        const Vector2 csz = MeasureTextEx(assets.uiFont(), cmb, 18.0f, 1.0f);
+                        const Vector2 csz = MeasureTextEx(assets.uiFont(), cmb, 28.0f, 1.0f);
                         const float cx = p.x - csz.x * 0.5f;
-                        DrawTextEx(assets.uiFont(), cmb, Vector2{cx + 1.0f, py + 36.0f}, 18.0f, 1.0f, Fade(BLACK, 0.75f * a));
-                        DrawTextEx(assets.uiFont(), cmb, Vector2{cx, py + 35.0f}, 18.0f, 1.0f, Fade(WHITE, a));
+                        DrawTextEx(assets.uiFont(), cmb, Vector2{cx + 2.0f, py + 62.0f}, 28.0f, 1.0f, Fade(BLACK, 0.75f * a));
+                        DrawTextEx(assets.uiFont(), cmb, Vector2{cx, py + 60.0f}, 28.0f, 1.0f, Fade(WHITE, a));
                     }
                 }
             }
@@ -1626,15 +1631,23 @@ int main() {
                 unlockGlow(hudNew.speedometer, Rectangle{spX, spY, 180, 132});
             }
 
+            // toast 往上移 44px，把左下角最底下留給 [Esc] 暫停提示
+            const int toastY = static_cast<int>(H) - 100;
             if (toastTtl > 0.0f && scene == AppScene::Playing) {
-                DrawRectangle(16, 654, 560, 44, Color{15, 23, 42, 232});
-                DrawRectangleLines(16, 654, 560, 44, GOLD);
-                DrawTextEx(assets.uiFont(), toastText.c_str(), Vector2{28, 664}, 20, 1, GOLD);
+                DrawRectangle(16, toastY, 560, 44, Color{15, 23, 42, 232});
+                DrawRectangleLines(16, toastY, 560, 44, GOLD);
+                DrawTextEx(assets.uiFont(), toastText.c_str(), Vector2{28, static_cast<float>(toastY) + 10.0f}, 20, 1, GOLD);
             }
 
             // 常駐的暫停提示：不屬於任何會被教學隱藏的 HUD 群組（C5），新手一開始就看得到怎麼暫停離開
             if (scene == AppScene::Playing && !isPausedHelp) {
-                DrawTextEx(assets.uiFont(), "[Esc] 暫停", Vector2{16, H - 22.0f}, 16, 1, Fade(LIGHTGRAY, 0.85f));
+                // 做成有底色與外框的小標籤，不再是一行灰色小字；每局前 6 秒外框會脈動吸引注意
+                const Rectangle escTag{16, H - 42.0f, 132, 32};
+                const bool attract = runStats.elapsedSec < 6.0f;
+                const float pulse  = attract ? (0.55f + 0.45f * std::sin(static_cast<float>(GetTime()) * 7.0f)) : 0.85f;
+                DrawRectangleRounded(escTag, 0.3f, 6, Color{15, 23, 42, 225});
+                DrawRectangleRoundedLinesEx(escTag, 0.3f, 6, 2.0f, Fade(GOLD, pulse));
+                DrawTextEx(assets.uiFont(), "[Esc] 暫停", Vector2{escTag.x + 12.0f, escTag.y + 6.0f}, 20, 1, WHITE);
             }
 
             // Dramatic 1.65s Freeze-Frame Ending Banner!
@@ -1718,7 +1731,7 @@ int main() {
                 ImGui::Text("請輸入暱稱（將記錄至排行榜 leaderboard.json）：");
                 ImGui::InputText("##DriverID", playerIdBuf, sizeof(playerIdBuf));
                 ImGui::Spacing();
-                if (ImGui::Button("確認並進入選關", ImVec2(210, 38)) || IsKeyPressed(KEY_ENTER)) {
+                if (ImGui::Button("確認並進入選關", ImVec2(210, 38)) || (IsKeyPressed(KEY_ENTER) && frameNo != idInputOpenedFrame)) {
                     if (std::strlen(playerIdBuf) == 0) std::strncpy(playerIdBuf, "無名車神", sizeof(playerIdBuf) - 1);
                     profile.lastPlayerId = playerIdBuf;
                     scene = AppScene::MapSelect;
