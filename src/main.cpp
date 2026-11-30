@@ -672,8 +672,7 @@ int main() {
             if (gta::sim::notifyTutorialMegaphoneHitPolice(tutorial)) {
                 pursuit.active = false;
                 pursuit.phase  = gta::sim::PursuitPhase::Inactive;
-                audio.playPowerup();
-                pushToast("教學 3/4 完成！成功用大聲公擊退校警！", 2.2f);
+                audio.playPowerup(); // 完成改由教學橫幅顯示，不再用 toast 預告
             }
         } else {
             pushToast(blasted.empty() ? "大聲公發動！清空全畫面彈幕！" : "大聲公發動！前方違停已被震飛！", 2.0f);
@@ -764,12 +763,13 @@ int main() {
 
                     // Tutorial scripted triggers
                     if (tutorial.active) {
-                        tutorial.stepTimer += fdt;
+                        gta::sim::tickTutorial(tutorial, fdt);
                         if (gta::sim::notifyTutorialSteer(tutorial, input.steer)) {
                             audio.playPowerup();
-                            pushToast("教學 1/4 完成！接下來試試看 [Shift + A/D] 飄移加速！", 2.2f);
                         }
-                        if (tutorial.step == gta::sim::TutorialStep::MegaphonePursuit && !tutorial.spawnedStepObj) {
+                        // 步驟物件等「完成」橫幅結束後才生成，避免校警／斑馬線比提示先出現
+                        const bool stepIntroDone = (tutorial.clearSec <= 0.0f);
+                        if (stepIntroDone && tutorial.step == gta::sim::TutorialStep::MegaphonePursuit && !tutorial.spawnedStepObj) {
                             tutorial.spawnedStepObj = true;
                             runStats.megaphoneCount = std::max(1, runStats.megaphoneCount);
                             gta::sim::forceOvertakingPursuit(pursuit, car.laneX);
@@ -778,7 +778,7 @@ int main() {
                             // Hold police in side-by-side Overtaking during tutorial so player can practice Space!
                             pursuit.distanceBehindM = std::clamp(pursuit.distanceBehindM, 3.5f, 6.5f);
                         }
-                        if (tutorial.step == gta::sim::TutorialStep::RedLightYield && !tutorial.spawnedStepObj) {
+                        if (stepIntroDone && tutorial.step == gta::sim::TutorialStep::RedLightYield && !tutorial.spawnedStepObj) {
                             tutorial.spawnedStepObj = true;
                             isRedLight    = true;
                             redLightTimer = 14.0f;
@@ -806,7 +806,6 @@ int main() {
                         pushToast(tier == 3 ? "ULTRA MINI-TURBO! 粉紅火花加速甩開校警！" : "MINI-TURBO 飄移加速！", 1.5f);
                         if (gta::sim::notifyTutorialDriftBoost(tutorial)) {
                             audio.playPowerup();
-                            pushToast("教學 2/4 完成！準備用 [Space] 大聲公擊退校警！", 2.2f);
                         }
                     }
 
@@ -1055,7 +1054,6 @@ int main() {
                                         audio.playPowerup();
                                         if (gta::sim::notifyTutorialRedLightYield(tutorial)) {
                                             isRedLight = false;
-                                            pushToast("全部教學完成！歡迎自由練習或按 [Esc] 開始正式關卡！", 2.8f);
                                         } else if (runStats.mode == gta::sim::GameMode::Normal) {
                                             runStats.score += 1000;
                                             runStats.shield = std::min(3, runStats.shield + 1);
@@ -1473,7 +1471,8 @@ int main() {
                        Vector2{W - 294, 62}, 19, 1, Color{251, 113, 133, 255});
 
             // Contextual Action Prompts (above car!)
-            if (scene == AppScene::Playing && !isPausedHelp) {
+            // 教學模式由教學橫幅負責說明，這裡不再重複同一句提示
+            if (scene == AppScene::Playing && !isPausedHelp && !tutorial.active) {
                 if (pursuit.active && pursuit.distanceBehindM <= 12.0f) {
                     const bool flash = (static_cast<int>(GetTime() * 8.0) % 2 == 0);
                     const char* prompt = (runStats.megaphoneCount > 0)
@@ -1494,14 +1493,23 @@ int main() {
 
             // Tutorial Mission Banner
             if (tutorial.active && scene == AppScene::Playing) {
-                const auto tp = gta::sim::getTutorialPrompt(tutorial);
-                DrawRectangleRounded(Rectangle{16, 150, 480, 108}, 0.1f, 6, Color{6, 78, 59, 235});
-                DrawRectangleRoundedLinesEx(Rectangle{16, 150, 480, 108}, 0.1f, 6, 2.0f, Color{52, 211, 153, 255});
-                DrawTextEx(assets.uiFont(), TextFormat("[%s] %s", tp.stepBadge.c_str(), tp.title.c_str()),
-                           Vector2{28, 160}, 21, 1, GOLD);
-                DrawTextEx(assets.uiFont(), tp.instruction.c_str(), Vector2{28, 194}, 18, 1, WHITE);
+                const bool showCleared = (tutorial.clearSec > 0.0f);
+                if (showCleared) {
+                    // 剛完成一步：只顯示「完成」，等倒數結束才換成下一步說明
+                    DrawRectangleRounded(Rectangle{16, 150, 480, 108}, 0.1f, 6, Color{20, 83, 45, 240});
+                    DrawRectangleRoundedLinesEx(Rectangle{16, 150, 480, 108}, 0.1f, 6, 2.5f, Color{134, 239, 172, 255});
+                    DrawTextEx(assets.uiFont(), gta::sim::getTutorialClearedLabel(tutorial.clearedStep).c_str(),
+                               Vector2{28, 182}, 30, 1, Color{134, 239, 172, 255});
+                } else {
+                    const auto tp = gta::sim::getTutorialPrompt(tutorial);
+                    DrawRectangleRounded(Rectangle{16, 150, 480, 108}, 0.1f, 6, Color{6, 78, 59, 235});
+                    DrawRectangleRoundedLinesEx(Rectangle{16, 150, 480, 108}, 0.1f, 6, 2.0f, Color{52, 211, 153, 255});
+                    DrawTextEx(assets.uiFont(), TextFormat("[%s] %s", tp.stepBadge.c_str(), tp.title.c_str()),
+                               Vector2{28, 160}, 21, 1, GOLD);
+                    DrawTextEx(assets.uiFont(), tp.instruction.c_str(), Vector2{28, 194}, 18, 1, WHITE);
+                }
 
-                if (tutorial.step == gta::sim::TutorialStep::FreePractice) {
+                if (tutorial.step == gta::sim::TutorialStep::FreePractice && !showCleared) {
                     if (uiButton(assets.uiFont(), Rectangle{16, 268, 220, 42}, "前往正式選關 >>", Color{2, 132, 199, 255}, SKYBLUE, WHITE, 19)) {
                         tutorial.active = false;
                         scene = AppScene::MapSelect;

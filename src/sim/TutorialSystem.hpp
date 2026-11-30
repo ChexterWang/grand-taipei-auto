@@ -11,6 +11,9 @@ enum class TutorialStep {
     FreePractice      // Completed! Stay and practice freely or start real stages
 };
 
+/// 完成一步之後，「完成」橫幅停留的秒數；這段時間內不顯示下一步說明，也不生成下一步的場景物件。
+inline constexpr float kTutorialClearSec = 1.2f;
+
 struct TutorialState {
     bool active          = false;
     TutorialStep step    = TutorialStep::LaneSwitch;
@@ -18,6 +21,8 @@ struct TutorialState {
     bool steeredRight    = false;
     bool spawnedStepObj  = false;
     float stepTimer      = 0.0f;
+    float clearSec       = 0.0f;                       // 剩餘的「完成」橫幅秒數（0 = 顯示當前步驟說明）
+    TutorialStep clearedStep = TutorialStep::LaneSwitch; // 剛被完成的那一步
 };
 
 struct TutorialPrompt {
@@ -33,9 +38,29 @@ inline void resetTutorial(TutorialState& t) {
 }
 
 inline void advanceTutorialStep(TutorialState& t, TutorialStep next) {
+    t.clearedStep    = t.step;
     t.step           = next;
     t.spawnedStepObj = false;
     t.stepTimer      = 0.0f;
+    t.clearSec       = kTutorialClearSec;
+}
+
+/// 每個固定步長呼叫一次：累計步驟時間，並讓「完成」橫幅倒數到 0（不會變負）。
+inline void tickTutorial(TutorialState& t, float dt) {
+    t.stepTimer += dt;
+    t.clearSec   = (t.clearSec > dt) ? (t.clearSec - dt) : 0.0f;
+}
+
+/// 剛完成某一步時的橫幅文字，例如「教學 1/4 完成！」。
+inline std::string getTutorialClearedLabel(TutorialStep cleared) {
+    switch (cleared) {
+        case TutorialStep::LaneSwitch:       return "教學 1/4 完成！";
+        case TutorialStep::DriftBoost:       return "教學 2/4 完成！";
+        case TutorialStep::MegaphonePursuit: return "教學 3/4 完成！";
+        case TutorialStep::RedLightYield:    return "教學 4/4 完成！";
+        case TutorialStep::FreePractice:     return "";
+    }
+    return "";
 }
 
 inline bool notifyTutorialSteer(TutorialState& t, float steerInput) {
@@ -78,7 +103,7 @@ inline TutorialPrompt getTutorialPrompt(const TutorialState& t) {
         case TutorialStep::RedLightYield:
             return {"教學 4/4", "紅燈斑馬線停讓", "前方出現紅燈斑馬線！請按住 [S] 煞車減速至 12 km/h 以下禮讓行人！"};
         case TutorialStep::FreePractice:
-            return {"教學完成！", "自由練習模式（無傷無限跑）", "你已掌握全部技巧！可繼續自由練習，或按 [Esc] 返回主選單挑戰正式關卡！"};
+            return {"教學完成！", "自由練習模式（無傷無限跑）", "你已掌握全部技巧！可繼續自由練習，或按 [Esc] 開啟暫停選單離開"};
     }
     return {};
 }

@@ -193,6 +193,41 @@ void testFourStepInteractiveTutorial() {
     CHECK(tut.step == gta::sim::TutorialStep::FreePractice);
 }
 
+// C4：完成一步後先顯示「完成」橫幅（clearSec 倒數），之後才換下一步說明
+void testTutorialClearBanner() {
+    gta::sim::TutorialState tut{};
+    gta::sim::resetTutorial(tut);
+    CHECK(tut.clearSec == 0.0f);
+
+    CHECK(gta::sim::notifyTutorialSteer(tut, -1.0f) == false);
+    CHECK(gta::sim::notifyTutorialSteer(tut, 1.0f));
+    CHECK(tut.step == gta::sim::TutorialStep::DriftBoost);
+    CHECK(tut.clearedStep == gta::sim::TutorialStep::LaneSwitch);
+    CHECK(tut.clearSec == gta::sim::kTutorialClearSec);
+    CHECK(gta::sim::getTutorialClearedLabel(tut.clearedStep) == "教學 1/4 完成！");
+
+    // 倒數：半途仍大於 0，累計超過後停在 0，不會變負
+    gta::sim::tickTutorial(tut, gta::sim::kTutorialClearSec * 0.5f);
+    CHECK(tut.clearSec > 0.0f);
+    CHECK(tut.clearSec < gta::sim::kTutorialClearSec);
+    gta::sim::tickTutorial(tut, gta::sim::kTutorialClearSec);
+    CHECK(tut.clearSec == 0.0f);
+    gta::sim::tickTutorial(tut, 1.0f);
+    CHECK(tut.clearSec == 0.0f);
+    CHECK(tut.stepTimer > gta::sim::kTutorialClearSec);
+
+    // 每一步完成都會重新開始倒數，且記住被完成的是哪一步
+    CHECK(gta::sim::notifyTutorialDriftBoost(tut));
+    CHECK(tut.clearedStep == gta::sim::TutorialStep::DriftBoost);
+    CHECK(tut.clearSec == gta::sim::kTutorialClearSec);
+    CHECK(tut.stepTimer == 0.0f);
+
+    // 重新開始教學（resetTutorial）會清掉完成橫幅
+    gta::sim::resetTutorial(tut);
+    CHECK(tut.clearSec == 0.0f);
+    CHECK(tut.step == gta::sim::TutorialStep::LaneSwitch);
+}
+
 bool nearf(float a, float b, float eps = 1e-3f) { return std::fabs(a - b) <= eps; }
 
 void testBackgroundLayoutFromRoadGeometry() {
@@ -304,6 +339,7 @@ TEST_CASE("3-Phase Campus Police pursuit overtake & intercept") { testThreePhase
 TEST_CASE("Dual-mode scoring, shield/HP & 4 RunOutcomes") { testDualModeScoringAndOutcomes(); }
 TEST_CASE("C1 Track boundary continuity & OutRun per-strip LUT") { testC1TrackContinuityAndOutRunLUT(); }
 TEST_CASE("4-Step Interactive Tutorial progression") { testFourStepInteractiveTutorial(); }
+TEST_CASE("Tutorial step-clear banner countdown (C4)") { testTutorialClearBanner(); }
 TEST_CASE("BackgroundLayout derives its rects from RoadGeometry") { testBackgroundLayoutFromRoadGeometry(); }
 TEST_CASE("Card thumb rect matches real stage cards (250x140)") { testCardThumbRect(); }
 TEST_CASE("skyWindow keeps aspect, wraps source X, degrades for narrow textures") { testSkyWindow(); }
@@ -322,12 +358,13 @@ int main() {
     testDualModeScoringAndOutcomes();
     testC1TrackContinuityAndOutRunLUT();
     testFourStepInteractiveTutorial();
+    testTutorialClearBanner();
     testBackgroundLayoutFromRoadGeometry();
     testCardThumbRect();
     testSkyWindow();
     testRoadStripGeometry();
     testBackgroundConfigParse();
-    std::cout << "[PASS] All 16 M4 pure-C++17 headless unit tests succeeded!\n";
+    std::cout << "[PASS] All 17 M4 pure-C++17 headless unit tests succeeded!\n";
     return 0;
 }
 #endif
