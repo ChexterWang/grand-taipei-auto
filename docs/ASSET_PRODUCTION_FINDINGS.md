@@ -182,8 +182,8 @@ OK   menu_image        assets/backgrounds/menu_bg.png
 | 設定 | 新增頂層 `skyline`，以 `side_theme` 為 key；每層 `{name, scroll_px_per_m, curve_gain, height, color, points}` |
 | 結構 | `SkylinePoint{x,h}` / `SkylineLayer` → `GameConfig::skylines`；`findSkyline(theme)` 找不到回傳 nullptr（**不**退回其他主題，避免畫錯關卡） |
 | 開關 | `background.enable_skyline` + debug 面板 `Use Skyline` |
-| 幾何 | `render::skylineTopEdge()` / `skylineTileOffsets()`（純函式、無 raylib / 無 config 型別依賴） |
-| 繪製 | `drawSkyline()`：tile 寬 = 畫面寬，far → near 依序畫，扇形三角填充（底邊補在地平線上）；在天空之後、**地面之前**，些微超出地平線的點會被地面蓋掉 |
+| 幾何 | `render::skylineTopEdge()` / `skylineTileOffsets()` / `skylineFillTriangles()`（純函式、無 raylib / 無 config 型別依賴） |
+| 繪製 | `drawSkyline()`：tile 寬 = 畫面寬，far → near 依序畫，**逐欄梯形填充**（底邊補在地平線上，並裁切到天空矩形）；在天空之後、**地面之前**，些微超出地平線的點會被地面蓋掉 |
 | 捲動 | `scroll = distanceM × scroll_px_per_m + curveOffset × curve_gain`；far 0.30 / mid 0.70 / near 1.40 px/m，曲線權重 0.20 / 0.40 / 0.65 |
 | 工具 | `tools/gen_skyline.py`（幾何 + 顏色）、`tools/preview_skyline.py`（離線預覽，不用開遊戲就能調輪廓） |
 | 配色 | 遠景色一律由該關 `sky_bot` 做飽和/明度縮放派生（far 0.85/0.72、mid 0.95/0.52、near 1.00/0.36），`gen_sky_bands.py` 重跑時會一起更新，不會出現天空改了、山還是舊色 |
@@ -214,9 +214,22 @@ far 最高 0.60×0.18 = 0.108，而 near 最低 0.35×0.34 = 0.119 → **far 可
 - 幾何與解析：單元測試。
 - 形狀與深度：用 `tools/preview_skyline.py` 離線渲染（與 `BackgroundLayout.hpp` 同式的純函式），
   再轉成 ASCII 剖面逐關檢查，並用 400 欄取樣算各層可見度。
-- **raylib 實際繪製路徑僅經程式審查 + 啟動無錯驗證，尚未逐像素比對。**
-  自動操作選單不穩定（見下方踩坑），且遠景近層都是極深色、容易與 UI 深色面板撞色，
-  全域顏色比對不可靠。建議開遊戲目視確認捲動速度與高度預算是否合適。
+- **raylib 實際繪製路徑已實機截圖目視驗證**（見下方「遠景繪製蟲」）；仍未做逐像素比對，
+  因為遠景近層都是極深色、容易與 UI 深色面板撞色，全域顏色比對不可靠。
+
+#### 遠景繪製蟲（實機截圖才發現，單測抓不到）
+
+第一版只經程式審查與啟動驗證就 commit，實機一跑出現兩個蟲：
+
+| # | 現象 | 原因 | 修法 |
+|---|---|---|---|
+| 1 | 遊戲中建築變成斜坡、山變成鯊魚鰭狀；選關 thumb 長出大片尖刺 | 用「以左下角為中心的扇形」填色。扇形只對「從左下角看得到整個輪廓」成立，輪廓只要有往右上爬的線段（建築側邊、山的上坡），三角形就蓋到輪廓上方。同一輪廓實算面積 19500，正確值 12500 | 改成逐欄梯形填色 `skylineFillTriangles()`，對任何高度函數都正確、欄與欄互不重疊 |
+| 2 | thumb 的尖刺蓋過卡片文字、溢到隔壁卡片 | thumb 路徑把螢幕絕對座標 `y+skyH`（≈373）當「天空高度」，層高預算變約 5 倍；tile 也從螢幕 x=0 而非 thumb 左緣開始，且沒有裁切 | `drawSkyline()` 改收天空矩形 `(x, y, w, skyH)`，高度預算與 tile 原點都相對於它；幾何在 `skylineFillTriangles` 內水平裁切 |
+
+兩個蟲在遊戲全螢幕路徑都不明顯（天空矩形剛好是 `(0, 0, W, horizonY)`，絕對座標與相對座標相等），
+所以 #2 只會在 thumb 出現。新增單測 `skylineFillTriangles`：面積 = 折線下梯形積分（舊扇形算法在同一輪廓是 19500，會失敗）、
+重心不可高於上緣、頂點繞向與 `drawTrap` 一致、裁切後不超出範圍、thumb 情境不溢出也不超過層高預算。
+實機驗證：四關天空 + 選關畫面截圖；stage 3 按住加速前後比對，三層山以不同速度向左捲動、tile 接縫無縫。
 
 ### ⏭ 下一步：步驟 2 — 背景遠景輪廓
 

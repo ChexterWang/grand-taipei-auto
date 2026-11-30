@@ -180,12 +180,14 @@ bool drawSkyBands(const std::vector<gta::config::SkyBand>& bands,
 }
 
 /// 遠景剪影：由 far 到 near 依序畫，每層單色平塗、無描邊。
-/// tile 寬 = 畫面寬，以 skylineTileOffsets 決定要畫哪幾片來接續捲動。
+/// 天空矩形 = (x, y, w, skyH)，地平線 = y + skyH；tile 寬 = w，高度預算 = L.height × skyH，
+/// 全部相對於天空矩形，所以遊戲全螢幕（x=0, y=0）與選關卡片 thumb 都用同一份算式。
+/// 幾何超出天空矩形左右邊界的部分在 skylineFillTriangles 內裁掉（thumb 不會溢到隔壁卡片）。
 /// 回傳是否有畫到東西（空設定 → 呼叫端維持只有色帶天空）。
 bool drawSkyline(const std::vector<gta::config::SkylineLayer>& layers,
-                 float viewW, float horizonY, float distanceM, float curveOffset) {
-    if (layers.empty() || viewW <= 0.0f || horizonY <= 0.0f) return false;
-    const float tileW = viewW;   // 一片 tile = 一個畫面寬
+                 float x, float y, float w, float skyH, float distanceM, float curveOffset) {
+    if (layers.empty() || w <= 0.0f || skyH <= 0.0f) return false;
+    const float horizonY = y + skyH;
     bool drew = false;
     for (const auto& L : layers) {
         std::vector<float> xs, hs;
@@ -195,19 +197,13 @@ bool drawSkyline(const std::vector<gta::config::SkylineLayer>& layers,
 
         const float scroll = distanceM * L.scrollPxPerM + curveOffset * L.curveGain;
         const Color col    = gta::assets::parseHexColor(L.hex);
-        for (float xOff : gta::render::skylineTileOffsets(scroll, tileW, viewW)) {
-            const auto top = gta::render::skylineTopEdge(xs, hs, tileW, horizonY,
-                                                         L.height * horizonY, xOff);
-            if (top.size() < 2) continue;
-            // 扇形三角：左下角 → 上緣折線 → 右下角。輪廓 x 單調、底邊平坦，扇形分解有效；
-            // 即使局部凹入，同色不透明重疊繪製也不會留下痕跡。
-            std::vector<Vector2> fan;
-            fan.reserve(top.size() + 2);
-            fan.push_back(Vector2{top.front().x, horizonY});
-            for (const auto& p : top) fan.push_back(Vector2{p.x, p.y});
-            fan.push_back(Vector2{top.back().x, horizonY});
-            DrawTriangleFan(fan.data(), static_cast<int>(fan.size()), col);
-            drew = true;
+        for (float xOff : gta::render::skylineTileOffsets(scroll, w, w)) {
+            const auto top = gta::render::skylineTopEdge(xs, hs, w, horizonY, L.height * skyH, x + xOff);
+            // 逐欄填色（不用扇形：輪廓有上坡時扇形會蓋到輪廓上方，見 skylineFillTriangles）
+            for (const auto& t : gta::render::skylineFillTriangles(top, horizonY, x, x + w)) {
+                DrawTriangle(Vector2{t.a.x, t.a.y}, Vector2{t.b.x, t.b.y}, Vector2{t.c.x, t.c.y}, col);
+                drew = true;
+            }
         }
     }
     return drew;
@@ -236,7 +232,7 @@ void drawStageThumbScene(const gta::config::StageDef& st, const gta::render::Rec
     drawSkyBands(st.skyBands, x, y, w, skyH);
     // 遠景與遊戲中同一套資料；tile 寬 = thumb 寬，所以縮小後比例不變。
     // 卡片是靜態預覽，距離給 0（不捲動）。
-    if (skyline) drawSkyline(*skyline, w, y + skyH, 0.0f, 0.0f);
+    if (skyline) drawSkyline(*skyline, x, y, w, skyH, 0.0f, 0.0f);
     DrawRectangle(static_cast<int>(x), static_cast<int>(y + skyH), static_cast<int>(w),
                   static_cast<int>(h - skyH), stageGroundColor(st));
     const Vector2 apex{x + w * 0.5f, y + skyH};
@@ -290,7 +286,7 @@ void drawOutRunRoadLUT(
 
     // 遠景剪影：在天空之後、地面之前，所以任何些微超出地平線的點會被地面蓋掉
     if (bg.skyline && skyline) {
-        drawSkyline(*skyline, static_cast<float>(W), static_cast<float>(horizonY),
+        drawSkyline(*skyline, 0.0f, 0.0f, static_cast<float>(W), static_cast<float>(horizonY),
                     distanceM, lut.offsetAtP(0.0f));
     }
 

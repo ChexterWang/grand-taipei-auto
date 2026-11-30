@@ -449,6 +449,83 @@ void testSkylineConfigParse() {
     fs::remove(q, ec);
 }
 
+void testSkylineFillTriangles() {
+    using gta::render::SkylineTopPoint;
+    using gta::render::SkylineTriangle;
+    auto triArea = [](const SkylineTriangle& t) {
+        return 0.5f * std::fabs((t.b.x - t.a.x) * (t.c.y - t.a.y) - (t.c.x - t.a.x) * (t.b.y - t.a.y));
+    };
+    auto totalArea = [&](const std::vector<SkylineTriangle>& v) {
+        float a = 0.0f;
+        for (const auto& t : v) a += triArea(t);
+        return a;
+    };
+
+    // 含「上坡 + 垂直邊」的輪廓（建築側邊 / 山的上坡）。底邊 baseY=200（y 向下）。
+    // 面積必須等於折線下方的梯形積分：
+    //   (0,200)→(100,190)：100×(0+10)/2 = 500；(100,190)→(100,120)：垂直、0；
+    //   (100,120)→(200,120)：100×80 = 8000；(200,120)→(300,200)：100×(80+0)/2 = 4000
+    const std::vector<SkylineTopPoint> top{{0, 200}, {100, 190}, {100, 120}, {200, 120}, {300, 200}};
+    const auto tris = gta::render::skylineFillTriangles(top, 200.0f, 0.0f, 300.0f);
+    CHECK(nearf(totalArea(tris), 12500.0f, 0.5f));
+    // 垂直邊不產生三角形：4 段裡有 1 段寬度 0 → 3 段 × 2
+    CHECK(tris.size() == 6);
+
+    // 回歸：舊的「左下角扇形」在這種上坡輪廓會把面積算多（蓋到輪廓上方）。
+    // 每個三角形的重心都不可高於上緣折線。
+    auto topYAt = [&](float x) {
+        float best = 1e9f;
+        for (size_t i = 0; i + 1 < top.size(); ++i) {
+            const auto &p0 = top[i], &p1 = top[i + 1];
+            if (p1.x > p0.x && x >= p0.x && x <= p1.x)
+                best = std::min(best, p0.y + (p1.y - p0.y) * (x - p0.x) / (p1.x - p0.x));
+        }
+        return best;
+    };
+    for (const auto& t : tris) {
+        const float cx = (t.a.x + t.b.x + t.c.x) / 3.0f, cy = (t.a.y + t.b.y + t.c.y) / 3.0f;
+        CHECK(cy >= topYAt(cx) - 0.01f);
+    }
+
+    // 繞向與道路條帶的 drawTrap 相同（左上→左下→右下），raylib DrawTriangle 才不會剔除
+    for (const auto& t : tris) {
+        const float cross = (t.b.x - t.a.x) * (t.c.y - t.a.y) - (t.b.y - t.a.y) * (t.c.x - t.a.x);
+        CHECK(cross <= 0.001f);
+    }
+
+    // 水平裁切：山峰 (0,200)→(100,100)→(200,200)，只留 [50,150]
+    //   [50,100]：上緣 y 150→100，高 50→100，面積 50×(50+100)/2 = 3750；[100,150] 對稱 → 合計 7500
+    const std::vector<SkylineTopPoint> peak{{0, 200}, {100, 100}, {200, 200}};
+    const auto clipped = gta::render::skylineFillTriangles(peak, 200.0f, 50.0f, 150.0f);
+    CHECK(nearf(totalArea(clipped), 7500.0f, 0.5f));
+    for (const auto& t : clipped) {
+        for (const auto* q : {&t.a, &t.b, &t.c}) {
+            CHECK(q->x >= 50.0f - 0.001f);
+            CHECK(q->x <= 150.0f + 0.001f);
+        }
+    }
+    // 完全在裁切範圍外 / 範圍無效 / 點不足 → 空
+    CHECK(gta::render::skylineFillTriangles(peak, 200.0f, 300.0f, 400.0f).empty());
+    CHECK(gta::render::skylineFillTriangles(peak, 200.0f, 150.0f, 50.0f).empty());
+    CHECK(gta::render::skylineFillTriangles({{0, 100}}, 200.0f, 0.0f, 100.0f).empty());
+    CHECK(gta::render::skylineFillTriangles({}, 200.0f, 0.0f, 100.0f).empty());
+
+    // thumb 情境：天空矩形 (70, 298, 250, 75)，高度預算相對於天空高度（不是螢幕絕對 y）。
+    // 回歸：舊版把 y+skyH=373 當成高度基準，層高變成約 5 倍，尖刺蓋過卡片文字。
+    const std::vector<float> xs{0.0f, 0.5f, 1.0f}, hs{0.15f, 1.0f, 0.15f};
+    const float x0 = 70.0f, y0 = 298.0f, w = 250.0f, skyH = 75.0f, layerHeight = 0.22f;
+    const auto edge = gta::render::skylineTopEdge(xs, hs, w, y0 + skyH, layerHeight * skyH, x0);
+    const auto thumbTris = gta::render::skylineFillTriangles(edge, y0 + skyH, x0, x0 + w);
+    CHECK(!thumbTris.empty());
+    for (const auto& t : thumbTris) {
+        for (const auto* q : {&t.a, &t.b, &t.c}) {
+            CHECK(q->x >= x0 - 0.001f && q->x <= x0 + w + 0.001f);       // 不溢到隔壁卡片
+            CHECK(q->y >= y0 + skyH - layerHeight * skyH - 0.001f);      // 不超過層高預算
+            CHECK(q->y <= y0 + skyH + 0.001f);                           // 不低於地平線
+        }
+    }
+}
+
 } // namespace
 
 #ifdef USE_DOCTEST
@@ -471,6 +548,7 @@ TEST_CASE("skyBandRects maps band tops to seamless pixel ranges") { testSkyBandR
 TEST_CASE("skylineTopEdge maps normalized points to screen px within height budget") { testSkylineTopEdge(); }
 TEST_CASE("skylineTileOffsets wraps scroll and always covers the viewport") { testSkylineTileOffsets(); }
 TEST_CASE("skyline layers parse, bad layers dropped, unknown theme returns nullptr") { testSkylineConfigParse(); }
+TEST_CASE("skylineFillTriangles fills under the outline without spilling above it") { testSkylineFillTriangles(); }
 TEST_CASE("StageDef/BackgroundConfig image fields parse and default to empty") { testBackgroundConfigParse(); }
 #else
 int main() {
@@ -493,6 +571,7 @@ int main() {
     testSkylineTopEdge();
     testSkylineTileOffsets();
     testSkylineConfigParse();
+    testSkylineFillTriangles();
     testBackgroundConfigParse();
     std::cout << "[PASS] All 17 M4 pure-C++17 headless unit tests succeeded!\n";
     return 0;

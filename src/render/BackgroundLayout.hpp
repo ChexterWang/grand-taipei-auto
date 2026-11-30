@@ -112,6 +112,39 @@ inline std::vector<SkylineTopPoint> skylineTopEdge(const std::vector<float>& xs,
     return out;
 }
 
+/// 把上緣折線填色成「直立梯形欄」的三角形清單（每段 2 個三角形），底邊在 baseY，
+/// 並水平裁切到 [clipX0, clipX1]（裁切處以線性內插求上緣 y）。
+///
+/// 為什麼不用「以左下角為中心的扇形」：扇形只對「從左下角看得到整個輪廓」的形狀成立，
+/// 只要有往右上爬的線段（建築側邊、山的上坡），三角形就會蓋到輪廓上方，
+/// 矩形建築會變成斜坡。逐欄填色對任何高度函數都正確，且互不重疊。
+///
+/// 頂點順序與 drawOutRunRoadLUT 的 drawTrap 相同（左上 → 左下 → 右下 / 左上 → 右下 → 右上），
+/// raylib 的 DrawTriangle 要求這個繞向，否則會被背面剔除。
+/// 寬度為 0 的段（建築的垂直邊）不產生三角形：相鄰兩欄已蓋滿。
+struct SkylineTriangle {
+    SkylineTopPoint a, b, c;
+};
+
+inline std::vector<SkylineTriangle> skylineFillTriangles(const std::vector<SkylineTopPoint>& top,
+                                                         float baseY, float clipX0, float clipX1) {
+    std::vector<SkylineTriangle> out;
+    if (top.size() < 2 || clipX1 <= clipX0) return out;
+    out.reserve((top.size() - 1) * 2);
+    for (size_t i = 0; i + 1 < top.size(); ++i) {
+        SkylineTopPoint p0 = top[i], p1 = top[i + 1];
+        if (p1.x <= p0.x) continue;                       // 垂直邊 / 非遞增：無寬度
+        if (p1.x <= clipX0 || p0.x >= clipX1) continue;   // 完全在裁切範圍外
+        const float slope = (p1.y - p0.y) / (p1.x - p0.x);
+        if (p0.x < clipX0) { p0.y += slope * (clipX0 - p0.x); p0.x = clipX0; }
+        if (p1.x > clipX1) { p1.y = p0.y + slope * (clipX1 - p0.x); p1.x = clipX1; }
+        const SkylineTopPoint bl{p0.x, baseY}, br{p1.x, baseY};
+        out.push_back({p0, bl, br});
+        out.push_back({p0, br, p1});
+    }
+    return out;
+}
+
 /// 要畫哪幾片 tile 才能蓋滿 [0, viewW]。回傳每片 tile 左緣的螢幕 x。
 /// scrollPx 隨距離增加 → tile 向左移（符合「車往前開、遠景往後退」）。
 /// 起點為 -fmod(scrollPx, tileW)，因此接縫處連續；多畫一片避免右側露白。
