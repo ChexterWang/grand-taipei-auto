@@ -94,4 +94,5 @@ imgui.ini
 
 # --------- rsync files ----------
 rsync.env.sh
+rsync-dry-run.env.sh
 rsync.ignore
