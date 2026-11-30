@@ -18,6 +18,9 @@ import json
 import sys
 from pathlib import Path
 
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from gen_skyline import SKYLINE_DEPTH, shade   # 遠景顏色與本腳本共用同一套派生規則
+
 CONFIG = Path(__file__).resolve().parent.parent / "assets" / "config" / "game_config.json"
 
 # 段頂 y 比例：頂厚 → 中段薄 → 60–82% 主色段最長 → 地平線再提亮（docs/MISTRIA_STYLE_GUIDE.md §2）
@@ -88,6 +91,12 @@ def main() -> int:
         g = ground_rgb(st.get("side_theme", ""))
         print(f"{sid}  {top} → {bot}   地面 {rgb_to_hex(g)}")
         print("      " + describe(colors))
+
+        # 遠景剪影的顏色跟著 sky_bot 走（幾何由 gen_skyline.py 負責，這裡只改色）
+        theme = st.get("side_theme", "")
+        for L in cfg.get("skyline", {}).get(theme, []):
+            s_mul, v_mul = SKYLINE_DEPTH.get(L.get("name", ""), (1.0, 0.5))
+            L["color"] = shade(bot, s_mul, v_mul)
 
     if args.dry_run:
         print("\n(dry-run：未寫檔)")

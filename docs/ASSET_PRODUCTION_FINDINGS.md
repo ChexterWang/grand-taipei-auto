@@ -175,6 +175,49 @@ OK   menu_image        assets/backgrounds/menu_bg.png
 - 遊戲啟動會先進 `IdInput`（輸入玩家名），要按 **兩次 Enter** 才到選關畫面。
 - `pkill -f GrandTaipeiAuto` 會把命令列裡含該字串的 shell 一起殺掉，要用 `pkill -x`。
 
+### ✅ 步驟 2：遠景剪影層（JSON 點陣 + 視差捲動）
+
+| 項目 | 內容 |
+|---|---|
+| 設定 | 新增頂層 `skyline`，以 `side_theme` 為 key；每層 `{name, scroll_px_per_m, curve_gain, height, color, points}` |
+| 結構 | `SkylinePoint{x,h}` / `SkylineLayer` → `GameConfig::skylines`；`findSkyline(theme)` 找不到回傳 nullptr（**不**退回其他主題，避免畫錯關卡） |
+| 開關 | `background.enable_skyline` + debug 面板 `Use Skyline` |
+| 幾何 | `render::skylineTopEdge()` / `skylineTileOffsets()`（純函式、無 raylib / 無 config 型別依賴） |
+| 繪製 | `drawSkyline()`：tile 寬 = 畫面寬，far → near 依序畫，扇形三角填充（底邊補在地平線上）；在天空之後、**地面之前**，些微超出地平線的點會被地面蓋掉 |
+| 捲動 | `scroll = distanceM × scroll_px_per_m + curveOffset × curve_gain`；far 0.30 / mid 0.70 / near 1.40 px/m，曲線權重 0.20 / 0.40 / 0.65 |
+| 工具 | `tools/gen_skyline.py`（幾何 + 顏色）、`tools/preview_skyline.py`（離線預覽，不用開遊戲就能調輪廓） |
+| 配色 | 遠景色一律由該關 `sky_bot` 做飽和/明度縮放派生（far 0.85/0.72、mid 0.95/0.52、near 1.00/0.36），`gen_sky_bands.py` 重跑時會一起更新，不會出現天空改了、山還是舊色 |
+| 測試 | 新增 `skylineTopEdge`、`skylineTileOffsets`、skyline 解析三組單測；共 20 cases / 189 assertions 全過 |
+
+#### 踩到並修掉的問題：近層把遠層整片吞掉
+
+第一版每層剪影的 h 最小值高達 0.25–0.50，等於「懸空的厚板」。以 stage 1 為例：
+far 最高 0.60×0.18 = 0.108，而 near 最低 0.35×0.34 = 0.119 → **far 可見度 0%**，白畫一層。
+
+**修法**：不手改幾百個點，而是在 `gen_skyline.py` 加一層**垂直重映射** `DEPTH_RANGE`：
+先把每層 h 正規化，再線性塞進 `[floor, ceil]`（far 0.15–0.80、mid 0.12–0.90、near 0.10–1.00）。
+仿射變換保序，所以「首尾 h 相等」的 tile 接縫條件不會被破。
+
+重映射後各層可見度（400 欄取樣）：
+
+| stage | far | mid | near | 最高輪廓 / 色帶仍可見 |
+|---|---|---|---|---|
+| 1 palms | 12.5% | 13.0% | 74.5% | 34% / 66% |
+| 2 neon_city | 13.0% | 40.0% | 47.0% | 40% / 60% |
+| 3 mountain_forest | 10.0% | 44.0% | 46.0% | 33% / 67% |
+| 4 desert_storm | 19.8% | — | 80.2% | 22% / 78% |
+
+高度預算維持「色帶天空仍佔上半部 60% 以上」；沙漠因霧濃只留兩層且壓到 22%。
+
+#### 驗證方式與侷限
+
+- 幾何與解析：單元測試。
+- 形狀與深度：用 `tools/preview_skyline.py` 離線渲染（與 `BackgroundLayout.hpp` 同式的純函式），
+  再轉成 ASCII 剖面逐關檢查，並用 400 欄取樣算各層可見度。
+- **raylib 實際繪製路徑僅經程式審查 + 啟動無錯驗證，尚未逐像素比對。**
+  自動操作選單不穩定（見下方踩坑），且遠景近層都是極深色、容易與 UI 深色面板撞色，
+  全域顏色比對不可靠。建議開遊戲目視確認捲動速度與高度預算是否合適。
+
 ### ⏭ 下一步：步驟 2 — 背景遠景輪廓
 
 每關一個主題，與現有 `side_theme` 一一對應（不需新增概念，直接以 `side_theme` 為 key）：

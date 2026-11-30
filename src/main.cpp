@@ -123,9 +123,10 @@ void loadStageTrack(gta::sim::TrackSystem& track, const gta::config::StageDef& s
 
 /// 每幀組一次：有效開關 = 設定檔 background.enable_* AND Debug 面板勾選。
 struct BackgroundParams {
-    bool sky    = false;
-    bool ground = false;
-    bool menu   = false;
+    bool sky     = false;
+    bool ground  = false;
+    bool menu    = false;
+    bool skyline = false;
 };
 
 void drawMenuParallaxBg(gta::assets::AssetManager& assets, const gta::config::BackgroundConfig& bgCfg,
@@ -178,6 +179,40 @@ bool drawSkyBands(const std::vector<gta::config::SkyBand>& bands,
     return true;
 }
 
+/// 遠景剪影：由 far 到 near 依序畫，每層單色平塗、無描邊。
+/// tile 寬 = 畫面寬，以 skylineTileOffsets 決定要畫哪幾片來接續捲動。
+/// 回傳是否有畫到東西（空設定 → 呼叫端維持只有色帶天空）。
+bool drawSkyline(const std::vector<gta::config::SkylineLayer>& layers,
+                 float viewW, float horizonY, float distanceM, float curveOffset) {
+    if (layers.empty() || viewW <= 0.0f || horizonY <= 0.0f) return false;
+    const float tileW = viewW;   // 一片 tile = 一個畫面寬
+    bool drew = false;
+    for (const auto& L : layers) {
+        std::vector<float> xs, hs;
+        xs.reserve(L.points.size());
+        hs.reserve(L.points.size());
+        for (const auto& p : L.points) { xs.push_back(p.x); hs.push_back(p.h); }
+
+        const float scroll = distanceM * L.scrollPxPerM + curveOffset * L.curveGain;
+        const Color col    = gta::assets::parseHexColor(L.hex);
+        for (float xOff : gta::render::skylineTileOffsets(scroll, tileW, viewW)) {
+            const auto top = gta::render::skylineTopEdge(xs, hs, tileW, horizonY,
+                                                         L.height * horizonY, xOff);
+            if (top.size() < 2) continue;
+            // 扇形三角：左下角 → 上緣折線 → 右下角。輪廓 x 單調、底邊平坦，扇形分解有效；
+            // 即使局部凹入，同色不透明重疊繪製也不會留下痕跡。
+            std::vector<Vector2> fan;
+            fan.reserve(top.size() + 2);
+            fan.push_back(Vector2{top.front().x, horizonY});
+            for (const auto& p : top) fan.push_back(Vector2{p.x, p.y});
+            fan.push_back(Vector2{top.back().x, horizonY});
+            DrawTriangleFan(fan.data(), static_cast<int>(fan.size()), col);
+            drew = true;
+        }
+    }
+    return drew;
+}
+
 /// 地平線以下的地面色。遊戲中與選關卡片 thumb 共用，避免兩處各寫一份而漂移。
 Color stageGroundColor(const gta::config::StageDef& stage) {
     return (stage.sideTheme == "desert_storm") ? Color{92, 64, 40, 255}
@@ -194,10 +229,14 @@ Color stageFogColor(const gta::config::StageDef& stage) {
 /// 選關卡片 thumb：用「遊戲中同一份」色帶天空 + 地面 + 路面三角（+ 同一層霧），縮成一張小場景。
 /// 版型沿用舊 PNG thumb（天空約佔上 54%、路面三角由地平線中央向下展開），
 /// 這樣卡片看到的就是進關後看到的配色，而不是另一套圖。
-void drawStageThumbScene(const gta::config::StageDef& st, const gta::render::RectF& t, bool unlocked) {
+void drawStageThumbScene(const gta::config::StageDef& st, const gta::render::RectF& t, bool unlocked,
+                         const std::vector<gta::config::SkylineLayer>* skyline) {
     const float x = std::floor(t.x), y = std::floor(t.y), w = std::floor(t.w), h = t.h;
     const float skyH = std::floor(h * gta::render::kCardThumbHorizon);
     drawSkyBands(st.skyBands, x, y, w, skyH);
+    // 遠景與遊戲中同一套資料；tile 寬 = thumb 寬，所以縮小後比例不變。
+    // 卡片是靜態預覽，距離給 0（不捲動）。
+    if (skyline) drawSkyline(*skyline, w, y + skyH, 0.0f, 0.0f);
     DrawRectangle(static_cast<int>(x), static_cast<int>(y + skyH), static_cast<int>(w),
                   static_cast<int>(h - skyH), stageGroundColor(st));
     const Vector2 apex{x + w * 0.5f, y + skyH};
@@ -219,7 +258,8 @@ void drawOutRunRoadLUT(
     float distanceM,
     const gta::sim::RoadCurveLUT& lut,
     bool showFinishLine,
-    float finishZRel
+    float finishZRel,
+    const std::vector<gta::config::SkylineLayer>* skyline
 ) {
     const int W = static_cast<int>(geo.viewportW);
     const int H = static_cast<int>(geo.viewportH);
@@ -246,6 +286,12 @@ void drawOutRunRoadLUT(
         DrawRectangleGradientV(0, 0, W, horizonY,
                                gta::assets::parseHexColor(stage.skyTopHex),
                                gta::assets::parseHexColor(stage.skyBotHex));
+    }
+
+    // 遠景剪影：在天空之後、地面之前，所以任何些微超出地平線的點會被地面蓋掉
+    if (bg.skyline && skyline) {
+        drawSkyline(*skyline, static_cast<float>(W), static_cast<float>(horizonY),
+                    distanceM, lut.offsetAtP(0.0f));
     }
 
     DrawRectangle(0, horizonY, W, H - horizonY, stageGroundColor(stage));
@@ -737,7 +783,8 @@ int main() {
         const BackgroundParams bgParams{
             cfg.background.enableSkyImage    && debugUi.useSkyImage,
             cfg.background.enableGroundImage && debugUi.useGroundImage,
-            cfg.background.enableMenuImage   && debugUi.useMenuImage};
+            cfg.background.enableMenuImage   && debugUi.useMenuImage,
+            cfg.background.enableSkyline     && debugUi.useSkyline};
         const auto bgLayout = gta::render::BackgroundLayout::from(roadGeo);
 
         if (IsKeyPressed(KEY_F1)) debugUi.visible = !debugUi.visible;
@@ -1287,7 +1334,8 @@ int main() {
                 const Texture2D* thumbTex = (!thumbFromBands && bgParams.sky && !st.cardThumbImage.empty())
                     ? assets.getTexture(st.cardThumbImage, false) : nullptr;
                 if (thumbFromBands) {
-                    drawStageThumbScene(st, thumb, unlocked);
+                    drawStageThumbScene(st, thumb, unlocked,
+                                        bgParams.skyline ? cfg.findSkyline(st.sideTheme) : nullptr);
                 } else if (thumbTex) {
                     DrawTexturePro(*thumbTex,
                                    Rectangle{0, 0, static_cast<float>(thumbTex->width), static_cast<float>(thumbTex->height)},
@@ -1356,7 +1404,8 @@ int main() {
             BeginMode2D(shakeCam);
 
             const float finishZRel = stage.targetDistanceM - car.distanceM;
-            drawOutRunRoadLUT(assets, bgLayout, bgParams, roadGeo, stage, car.distanceM, frameCurveLUT, !tutorial.active, finishZRel);
+            drawOutRunRoadLUT(assets, bgLayout, bgParams, roadGeo, stage, car.distanceM, frameCurveLUT,
+                              !tutorial.active, finishZRel, cfg.findSkyline(stage.sideTheme));
 
             std::vector<DrawableSortItem> drawList;
             drawList.reserve(128);

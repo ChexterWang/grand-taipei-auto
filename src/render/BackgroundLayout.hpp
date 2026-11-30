@@ -86,6 +86,46 @@ inline std::vector<SkyBandRect> skyBandRects(const std::vector<float>& tops, flo
     return out;
 }
 
+/// 遠景剪影幾何（純函式、無 raylib / 無 config 型別依賴，可單測）。
+///
+/// 一層遠景被視為「高度函數」：上緣由 (x, h) 點序列描述，
+///   x = tile 內正規化位置（0..1），h = 層內高度（0..1）。
+/// 輸出為螢幕像素的上緣折線（x 遞增），底邊由呼叫端補在地平線上。
+/// 空輸入、長度不符、tileW 或 heightBudget <= 0 時回傳空 vector。
+struct SkylineTopPoint {
+    float x = 0.0f, y = 0.0f;
+};
+
+inline std::vector<SkylineTopPoint> skylineTopEdge(const std::vector<float>& xs,
+                                                   const std::vector<float>& hs,
+                                                   float tileW, float horizonY,
+                                                   float heightBudget, float xOffsetPx) {
+    std::vector<SkylineTopPoint> out;
+    if (xs.size() != hs.size() || xs.size() < 2) return out;
+    if (tileW <= 0.0f || heightBudget <= 0.0f) return out;
+    out.reserve(xs.size());
+    for (size_t i = 0; i < xs.size(); ++i) {
+        const float x = std::clamp(xs[i], 0.0f, 1.0f);
+        const float h = std::clamp(hs[i], 0.0f, 1.0f);
+        out.push_back(SkylineTopPoint{xOffsetPx + x * tileW, horizonY - h * heightBudget});
+    }
+    return out;
+}
+
+/// 要畫哪幾片 tile 才能蓋滿 [0, viewW]。回傳每片 tile 左緣的螢幕 x。
+/// scrollPx 隨距離增加 → tile 向左移（符合「車往前開、遠景往後退」）。
+/// 起點為 -fmod(scrollPx, tileW)，因此接縫處連續；多畫一片避免右側露白。
+inline std::vector<float> skylineTileOffsets(float scrollPx, float tileW, float viewW) {
+    std::vector<float> out;
+    if (tileW <= 0.0f || viewW <= 0.0f) return out;
+    float off = std::fmod(scrollPx, tileW);
+    if (off < 0.0f) off += tileW;
+    const int count = static_cast<int>(std::floor(viewW / tileW)) + 2;
+    out.reserve(count);
+    for (int k = 0; k < count; ++k) out.push_back(-off + k * tileW);
+    return out;
+}
+
 /// 單一道路條帶（梯形）的幾何；算式一字不差搬自 drawOutRunRoadLUT 原本的條帶迴圈。
 struct RoadStripGeom {
     float yTop, yBot, cxTop, cxBot, rwTop, rwBot;

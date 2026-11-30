@@ -335,6 +335,120 @@ void testSkyBandRects() {
     CHECK(nearf(cl[0].y1, 100.0f));
 }
 
+void testSkylineTopEdge() {
+    const std::vector<float> xs{0.0f, 0.5f, 1.0f};
+    const std::vector<float> hs{0.0f, 0.5f, 1.0f};
+    const auto top = gta::render::skylineTopEdge(xs, hs, 1280.0f, 215.0f, 50.0f, 0.0f);
+    CHECK(top.size() == 3);
+    // h=0 貼地平線；h=1 到高度預算頂
+    CHECK(nearf(top[0].x, 0.0f));    CHECK(nearf(top[0].y, 215.0f));
+    CHECK(nearf(top[1].x, 640.0f));  CHECK(nearf(top[1].y, 190.0f));
+    CHECK(nearf(top[2].x, 1280.0f)); CHECK(nearf(top[2].y, 165.0f));
+    // x 偏移只是平移，y 不變
+    const auto shifted = gta::render::skylineTopEdge(xs, hs, 1280.0f, 215.0f, 50.0f, -300.0f);
+    for (size_t i = 0; i < top.size(); ++i) {
+        CHECK(nearf(shifted[i].x, top[i].x - 300.0f));
+        CHECK(nearf(shifted[i].y, top[i].y));
+    }
+    // 越界的 x / h 被 clamp，不會超出高度預算
+    const auto cl = gta::render::skylineTopEdge({-0.5f, 1.5f}, {-1.0f, 2.0f}, 1000.0f, 200.0f, 60.0f, 0.0f);
+    CHECK(nearf(cl[0].x, 0.0f));    CHECK(nearf(cl[0].y, 200.0f));
+    CHECK(nearf(cl[1].x, 1000.0f)); CHECK(nearf(cl[1].y, 140.0f));
+    // 空輸入 / 長度不符 / 零尺寸 → 空 vector
+    CHECK(gta::render::skylineTopEdge({}, {}, 1280.0f, 215.0f, 50.0f, 0.0f).empty());
+    CHECK(gta::render::skylineTopEdge(xs, {0.0f}, 1280.0f, 215.0f, 50.0f, 0.0f).empty());
+    CHECK(gta::render::skylineTopEdge(xs, hs, 0.0f, 215.0f, 50.0f, 0.0f).empty());
+    CHECK(gta::render::skylineTopEdge(xs, hs, 1280.0f, 215.0f, 0.0f, 0.0f).empty());
+}
+
+void testSkylineTileOffsets() {
+    // 靜止時從 0 開始，並多畫一片避免右側露白
+    const auto a = gta::render::skylineTileOffsets(0.0f, 1280.0f, 1280.0f);
+    CHECK(a.size() == 3);
+    CHECK(nearf(a[0], 0.0f));
+    CHECK(nearf(a[1], 1280.0f));
+    // 距離增加 → tile 向左移（車往前開、遠景往後退）
+    const auto b = gta::render::skylineTileOffsets(100.0f, 1280.0f, 1280.0f);
+    CHECK(nearf(b[0], -100.0f));
+    CHECK(nearf(b[1], 1180.0f));
+    // 超過一個 tile 後 wrap 回同一個循環位置
+    const auto c = gta::render::skylineTileOffsets(1380.0f, 1280.0f, 1280.0f);
+    CHECK(nearf(c[0], -100.0f));
+    // 負偏移也 wrap 到同一區間
+    const auto d = gta::render::skylineTileOffsets(-100.0f, 1280.0f, 1280.0f);
+    CHECK(nearf(d[0], -1180.0f));
+    // 任何偏移都要蓋滿 [0, viewW]，且相鄰 tile 間隔剛好一個 tileW
+    for (float s : {0.0f, 1.0f, 1279.0f, 1280.0f, 5000.0f, -777.0f}) {
+        const auto o = gta::render::skylineTileOffsets(s, 1280.0f, 1280.0f);
+        CHECK(!o.empty());
+        CHECK(o.front() <= 0.0f);
+        CHECK(o.back() + 1280.0f >= 1280.0f);
+        for (size_t i = 1; i < o.size(); ++i) CHECK(nearf(o[i] - o[i - 1], 1280.0f));
+    }
+    // 零尺寸 → 空 vector
+    CHECK(gta::render::skylineTileOffsets(0.0f, 0.0f, 1280.0f).empty());
+    CHECK(gta::render::skylineTileOffsets(0.0f, 1280.0f, 0.0f).empty());
+}
+
+void testSkylineConfigParse() {
+    namespace fs = std::filesystem;
+    const fs::path p = fs::temp_directory_path() / "gta_skyline_cfg_test.json";
+    {
+        std::ofstream o(p);
+        o << R"({"stages":[{"id":"s1","side_theme":"palms"}],
+            "background":{"enable_skyline":false},
+            "skyline":{
+              "palms":[
+                {"name":"far","scroll_px_per_m":0.3,"curve_gain":0.2,"height":0.18,
+                 "color":"#2B4066","points":[[0.0,0.3],[0.5,0.6],[1.0,0.3]]},
+                {"name":"mid","color":"","points":[[0.0,0.2],[1.0,0.2]]},
+                {"name":"near","color":"#101C33","points":[[0.0,0.3]]},
+                {"name":"bad","color":"#FFFFFF","points":[[0.0]]}
+              ],
+              "broken":"not_an_array"}})";
+    }
+    gta::config::ConfigLoader loader(p);
+    gta::config::GameConfig cfg;
+    std::string err;
+    const bool ok = loader.load(cfg, err);
+    CHECK(ok);
+    CHECK(!cfg.background.enableSkyline);
+    const auto* layers = cfg.findSkyline("palms");
+    CHECK(layers != nullptr);
+    // 沒顏色、點不足 2 個、或 points 格式不對的層會被丟掉，只剩 far 一層
+    if (layers) {
+        CHECK(layers->size() == 1);
+        if (!layers->empty()) {
+            const auto& L = layers->front();
+            CHECK(L.name == "far");
+            CHECK(nearf(L.scrollPxPerM, 0.3f));
+            CHECK(nearf(L.curveGain, 0.2f));
+            CHECK(nearf(L.height, 0.18f));
+            CHECK(L.hex == "#2B4066");
+            CHECK(L.points.size() == 3);
+            if (L.points.size() == 3) {
+                CHECK(nearf(L.points[1].x, 0.5f));
+                CHECK(nearf(L.points[1].h, 0.6f));
+            }
+        }
+    }
+    // 未知主題 → nullptr（不退回其他主題，避免畫錯關卡）
+    CHECK(cfg.findSkyline("neon_city") == nullptr);
+    CHECK(cfg.findSkyline("broken") == nullptr);
+    // 未寫 enable_skyline → 預設 true
+    const fs::path q = fs::temp_directory_path() / "gta_skyline_default_test.json";
+    { std::ofstream o(q); o << R"({"stages":[{"id":"s1"}]})"; }
+    gta::config::ConfigLoader l2(q);
+    gta::config::GameConfig c2;
+    std::string e2;
+    CHECK(l2.load(c2, e2));
+    CHECK(c2.background.enableSkyline);
+    CHECK(c2.findSkyline("palms") == nullptr);
+    std::error_code ec;
+    fs::remove(p, ec);
+    fs::remove(q, ec);
+}
+
 } // namespace
 
 #ifdef USE_DOCTEST
@@ -354,6 +468,9 @@ TEST_CASE("Card thumb rect matches real stage cards (250x140)") { testCardThumbR
 TEST_CASE("skyWindow keeps aspect, wraps source X, degrades for narrow textures") { testSkyWindow(); }
 TEST_CASE("roadStrip matches Projection mapping and keeps +1px overlap") { testRoadStripGeometry(); }
 TEST_CASE("skyBandRects maps band tops to seamless pixel ranges") { testSkyBandRects(); }
+TEST_CASE("skylineTopEdge maps normalized points to screen px within height budget") { testSkylineTopEdge(); }
+TEST_CASE("skylineTileOffsets wraps scroll and always covers the viewport") { testSkylineTileOffsets(); }
+TEST_CASE("skyline layers parse, bad layers dropped, unknown theme returns nullptr") { testSkylineConfigParse(); }
 TEST_CASE("StageDef/BackgroundConfig image fields parse and default to empty") { testBackgroundConfigParse(); }
 #else
 int main() {
@@ -373,6 +490,9 @@ int main() {
     testSkyWindow();
     testRoadStripGeometry();
     testSkyBandRects();
+    testSkylineTopEdge();
+    testSkylineTileOffsets();
+    testSkylineConfigParse();
     testBackgroundConfigParse();
     std::cout << "[PASS] All 17 M4 pure-C++17 headless unit tests succeeded!\n";
     return 0;

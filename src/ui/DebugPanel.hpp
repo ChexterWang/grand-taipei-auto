@@ -16,6 +16,7 @@ struct M1DebugState {
     bool useSkyImage       = true;   // 有效開關 = 設定檔 background.enable_* AND 本勾選
     bool useGroundImage    = true;
     bool useMenuImage      = true;
+    bool useSkyline        = true;   // 遠景剪影層（與上面不同：不是圖檔，是程序繪製）
     bool skyOutsideShakeCam = false; // 實驗開關：Phase 1.6（尚未實作，保留欄位）
     int selectedStageIdx   = 0;
     float manualCurveBias  = 0.0f;
