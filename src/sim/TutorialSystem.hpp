@@ -14,11 +14,16 @@ enum class TutorialStep {
 /// 完成一步之後，「完成」橫幅停留的秒數；這段時間內不顯示下一步說明，也不生成下一步的場景物件。
 inline constexpr float kTutorialClearSec = 1.2f;
 
+/// 第 1 步要求的車速：玩家起步是 42 km/h，按住 [W] 不到半秒就會超過。
+/// 教學模式不開測速照相，所以超過關卡速限也不會被開單。
+inline constexpr float kTutorialTargetSpeedKmh = 60.0f;
+
 struct TutorialState {
     bool active          = false;
     TutorialStep step    = TutorialStep::LaneSwitch;
     bool steeredLeft     = false;
     bool steeredRight    = false;
+    bool reachedSpeed    = false; // 第 1 步：是否曾加速到 kTutorialTargetSpeedKmh
     bool spawnedStepObj  = false;
     float stepTimer      = 0.0f;
     float clearSec       = 0.0f;                       // 剩餘的「完成」橫幅秒數（0 = 顯示當前步驟說明）
@@ -63,11 +68,19 @@ inline std::string getTutorialClearedLabel(TutorialStep cleared) {
     return "";
 }
 
+/// 每個固定步長呼叫一次（傳入目前車速）：第 1 步中只要曾達到目標車速就記下來。
+inline void notifyTutorialSpeed(TutorialState& t, float speedKmh) {
+    if (!t.active || t.step != TutorialStep::LaneSwitch) return;
+    if (speedKmh >= kTutorialTargetSpeedKmh) t.reachedSpeed = true;
+}
+
+/// 第 1 步「加速與換道」：左右各換道一次，而且車速曾達到目標，三項都滿足才完成。
+/// 每次呼叫都會重新判斷，所以最後一項是在換道之後才滿足也會在下一次呼叫時完成。
 inline bool notifyTutorialSteer(TutorialState& t, float steerInput) {
     if (!t.active || t.step != TutorialStep::LaneSwitch) return false;
     if (steerInput < -0.5f) t.steeredLeft  = true;
     if (steerInput >  0.5f) t.steeredRight = true;
-    if (t.steeredLeft && t.steeredRight) {
+    if (t.steeredLeft && t.steeredRight && t.reachedSpeed) {
         advanceTutorialStep(t, TutorialStep::DriftBoost);
         return true;
     }
@@ -151,7 +164,9 @@ inline std::string getHudUnlockNote(TutorialStep entered) {
 inline TutorialPrompt getTutorialPrompt(const TutorialState& t) {
     switch (t.step) {
         case TutorialStep::LaneSwitch:
-            return {"教學 1/4", "加速與換道", "按住 [W] 加速（右下是車速），再用 [A] [D] 換道。右上是分數"};
+            return {"教學 1/4", "加速與換道",
+                    "按住 [W] 加速到 " + std::to_string(static_cast<int>(kTutorialTargetSpeedKmh)) +
+                    " km/h（右下是車速）\n再用 [A] [D] 左右換道（右上是分數）"};
         case TutorialStep::DriftBoost:
             return {"教學 2/4", "三段火花飄移加速", "按住 [Shift] + [A/D] 集出藍／橘／粉紅火花後放開，觸發渦輪加速！"};
         case TutorialStep::MegaphonePursuit:

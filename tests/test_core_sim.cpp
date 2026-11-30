@@ -180,9 +180,28 @@ void testFourStepInteractiveTutorial() {
     gta::sim::resetTutorial(tut);
     CHECK(tut.active && tut.step == gta::sim::TutorialStep::LaneSwitch);
 
+    // 第 1 步「加速與換道」：左右各換道一次，而且車速曾達到目標，三項都滿足才完成
     CHECK(!gta::sim::notifyTutorialSteer(tut, -1.0f));
-    CHECK(gta::sim::notifyTutorialSteer(tut, 1.0f));
+    CHECK(!gta::sim::notifyTutorialSteer(tut, 1.0f));   // 左右都換過了，但還沒加速到目標車速
+    CHECK(tut.step == gta::sim::TutorialStep::LaneSwitch);
+    gta::sim::notifyTutorialSpeed(tut, gta::sim::kTutorialTargetSpeedKmh - 0.1f);
+    CHECK(!tut.reachedSpeed);
+    CHECK(!gta::sim::notifyTutorialSteer(tut, 0.0f));   // 差一點點，不算
+    gta::sim::notifyTutorialSpeed(tut, gta::sim::kTutorialTargetSpeedKmh);
+    CHECK(tut.reachedSpeed);
+    CHECK(gta::sim::notifyTutorialSteer(tut, 0.0f));    // 最後一項是換道之後才滿足，下一次呼叫就會完成
     CHECK(tut.step == gta::sim::TutorialStep::DriftBoost);
+
+    // 先加速、後換道的順序也可以；離開第 1 步之後車速通知不再有作用
+    gta::sim::TutorialState other{};
+    gta::sim::resetTutorial(other);
+    gta::sim::notifyTutorialSpeed(other, 100.0f);
+    CHECK(!gta::sim::notifyTutorialSteer(other, 1.0f));
+    CHECK(gta::sim::notifyTutorialSteer(other, -1.0f));
+    CHECK(other.step == gta::sim::TutorialStep::DriftBoost);
+    other.reachedSpeed = false;
+    gta::sim::notifyTutorialSpeed(other, 100.0f);
+    CHECK(!other.reachedSpeed);
 
     CHECK(gta::sim::notifyTutorialDriftBoost(tut));
     CHECK(tut.step == gta::sim::TutorialStep::MegaphonePursuit);
@@ -200,6 +219,7 @@ void testTutorialClearBanner() {
     gta::sim::resetTutorial(tut);
     CHECK(tut.clearSec == 0.0f);
 
+    gta::sim::notifyTutorialSpeed(tut, 80.0f);
     CHECK(gta::sim::notifyTutorialSteer(tut, -1.0f) == false);
     CHECK(gta::sim::notifyTutorialSteer(tut, 1.0f));
     CHECK(tut.step == gta::sim::TutorialStep::DriftBoost);
@@ -255,6 +275,7 @@ void testTutorialHudVisibility() {
     CHECK(countVisible(gta::sim::hudNewlyUnlocked(tut)) == 2);
 
     // 2/4 飄移：+ GPS
+    gta::sim::notifyTutorialSpeed(tut, 80.0f);
     CHECK(gta::sim::notifyTutorialSteer(tut, -1.0f) == false);
     CHECK(gta::sim::notifyTutorialSteer(tut, 1.0f));
     v = gta::sim::hudVisibilityFor(tut);

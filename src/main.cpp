@@ -789,6 +789,7 @@ int main() {
                     // Tutorial scripted triggers
                     if (tutorial.active) {
                         gta::sim::tickTutorial(tutorial, fdt);
+                        gta::sim::notifyTutorialSpeed(tutorial, car.speedKmh);
                         if (gta::sim::notifyTutorialSteer(tutorial, input.steer)) {
                             audio.playPowerup();
                         }
