@@ -291,6 +291,44 @@
       "card_thumb_image": "assets/backgrounds/thumb_stage_1.png",
       "sky_scroll_rate": 0.02,
       "sky_parallax_factor": 0.25,
+      "sky_bands": [
+        {
+          "y": 0.0,
+          "color": "#56A1CC"
+        },
+        {
+          "y": 0.28,
+          "color": "#5BA6D0"
+        },
+        {
+          "y": 0.4,
+          "color": "#61ACD4"
+        },
+        {
+          "y": 0.48,
+          "color": "#66B1D8"
+        },
+        {
+          "y": 0.54,
+          "color": "#6CB7DD"
+        },
+        {
+          "y": 0.6,
+          "color": "#72BDE1"
+        },
+        {
+          "y": 0.82,
+          "color": "#78C2E5"
+        },
+        {
+          "y": 0.86,
+          "color": "#7EC8E9"
+        },
+        {
+          "y": 0.89,
+          "color": "#85CEED"
+        }
+      ],
       "spawn_interval_sec": 1.25,
       "bullet_rate": 0.45,
       "track_segments": [
@@ -337,6 +375,44 @@
       "card_thumb_image": "assets/backgrounds/thumb_stage_2.png",
       "sky_scroll_rate": 0.02,
       "sky_parallax_factor": 0.25,
+      "sky_bands": [
+        {
+          "y": 0.0,
+          "color": "#080E66"
+        },
+        {
+          "y": 0.28,
+          "color": "#0B136E"
+        },
+        {
+          "y": 0.4,
+          "color": "#0F1975"
+        },
+        {
+          "y": 0.48,
+          "color": "#121F7D"
+        },
+        {
+          "y": 0.54,
+          "color": "#172585"
+        },
+        {
+          "y": 0.6,
+          "color": "#1B2C8C"
+        },
+        {
+          "y": 0.82,
+          "color": "#203394"
+        },
+        {
+          "y": 0.86,
+          "color": "#253B9C"
+        },
+        {
+          "y": 0.89,
+          "color": "#2A43A3"
+        }
+      ],
       "spawn_interval_sec": 0.95,
       "bullet_rate": 0.7,
       "track_segments": [
@@ -383,6 +459,44 @@
       "card_thumb_image": "assets/backgrounds/thumb_stage_3.png",
       "sky_scroll_rate": 0.02,
       "sky_parallax_factor": 0.25,
+      "sky_bands": [
+        {
+          "y": 0.0,
+          "color": "#608FB2"
+        },
+        {
+          "y": 0.28,
+          "color": "#6797B8"
+        },
+        {
+          "y": 0.4,
+          "color": "#6D9EBE"
+        },
+        {
+          "y": 0.48,
+          "color": "#74A6C4"
+        },
+        {
+          "y": 0.54,
+          "color": "#7BAEC9"
+        },
+        {
+          "y": 0.6,
+          "color": "#82B6CF"
+        },
+        {
+          "y": 0.82,
+          "color": "#89BED5"
+        },
+        {
+          "y": 0.86,
+          "color": "#91C5DB"
+        },
+        {
+          "y": 0.89,
+          "color": "#99CDE0"
+        }
+      ],
       "spawn_interval_sec": 0.85,
       "bullet_rate": 0.85,
       "track_segments": [
@@ -429,6 +543,44 @@
       "card_thumb_image": "assets/backgrounds/thumb_stage_4.png",
       "sky_scroll_rate": 0.02,
       "sky_parallax_factor": 0.25,
+      "sky_bands": [
+        {
+          "y": 0.0,
+          "color": "#572E13"
+        },
+        {
+          "y": 0.28,
+          "color": "#673A1A"
+        },
+        {
+          "y": 0.4,
+          "color": "#774722"
+        },
+        {
+          "y": 0.48,
+          "color": "#87552B"
+        },
+        {
+          "y": 0.54,
+          "color": "#966435"
+        },
+        {
+          "y": 0.6,
+          "color": "#A67340"
+        },
+        {
+          "y": 0.82,
+          "color": "#B6844C"
+        },
+        {
+          "y": 0.86,
+          "color": "#C69559"
+        },
+        {
+          "y": 0.89,
+          "color": "#D6A667"
+        }
+      ],
       "spawn_interval_sec": 0.65,
       "bullet_rate": 1.0,
       "track_segments": [

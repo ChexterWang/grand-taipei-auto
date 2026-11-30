@@ -173,6 +173,14 @@ bool ConfigLoader::load(GameConfig& outConfig, std::string& outError) {
                 s.cardThumbImage    = st.value("card_thumb_image", "");
                 s.skyScrollRate     = st.value("sky_scroll_rate", 0.02f);
                 s.skyParallaxFactor = st.value("sky_parallax_factor", 0.25f);
+                if (st.contains("sky_bands") && st["sky_bands"].is_array()) {
+                    for (const auto& b : st["sky_bands"]) {
+                        SkyBand band;
+                        band.y   = b.value("y", 0.0f);
+                        band.hex = b.value("color", "");
+                        if (!band.hex.empty()) s.skyBands.push_back(band);
+                    }
+                }
                 s.spawnIntervalSec = st.value("spawn_interval_sec", 1.25f);
                 s.bulletRate       = st.value("bullet_rate", 0.45f);
                 if (st.contains("track_segments") && st["track_segments"].is_array()) {

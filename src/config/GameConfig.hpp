@@ -87,6 +87,14 @@ struct TransitionTip {
     std::string memeText;
 };
 
+/// 天空色帶的一段：y = 該段「頂端」在天空高度中的比例（0..1，需遞增），
+/// 段底由下一段的 y 決定，最後一段延伸到地平線。
+/// 用色帶取代平滑漸層/圖檔，才能做出「極小色版＋階梯色帶」的質感（見 docs/MISTRIA_STYLE_GUIDE.md）。
+struct SkyBand {
+    float       y = 0.0f;
+    std::string hex;
+};
+
 struct BackgroundConfig {
     std::string menuImage;                 // "assets/backgrounds/menu_bg.png"（空字串 = 不用）
     bool enableSkyImage    = true;
@@ -106,6 +114,8 @@ struct StageDef {
     float visibilityFog     = 0.0f;
     std::string skyTopHex   = "#162447";
     std::string skyBotHex   = "#2d4f8e";
+    // 階梯色帶天空（非空 → 優先於 sky_image 圖檔與 sky_top/sky_bot 兩色漸層）
+    std::vector<SkyBand> skyBands;
     std::string roadHex     = "#2f343f";
     std::string sideTheme   = "palms";
     // 背景圖檔（全部預設空字串 = 走原程式繪製路徑）

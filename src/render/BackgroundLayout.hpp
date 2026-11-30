@@ -1,6 +1,7 @@
 #pragma once
 #include <algorithm>
 #include <cmath>
+#include <vector>
 #include "sim/Projection.hpp"   // RoadGeometry / RoadCurveLUT（無 raylib 依賴，gta_tests 已在使用）
 
 namespace gta::render {
@@ -56,6 +57,28 @@ inline BackgroundLayout BackgroundLayout::from(const sim::RoadGeometry& g) {
     BackgroundLayout L;
     L.viewportW = g.viewportW; L.viewportH = g.viewportH; L.horizonY = g.horizonY;
     return L;
+}
+
+/// 天空色帶幾何：輸入各段「頂端 y 比例」（0..1），輸出相對應的像素 y 區間。
+/// 最後一段延伸到 skyH；y 非遞增時該段壓成零高度（不會產生反向矩形）。
+/// 空輸入或 skyH <= 0 回傳空 vector，呼叫端退回兩色漸層。
+struct SkyBandRect {
+    float y0 = 0.0f, y1 = 0.0f;
+};
+
+inline std::vector<SkyBandRect> skyBandRects(const std::vector<float>& tops, float skyH) {
+    std::vector<SkyBandRect> out;
+    if (tops.empty() || skyH <= 0.0f) return out;
+    out.reserve(tops.size());
+    for (size_t i = 0; i < tops.size(); ++i) {
+        SkyBandRect r;
+        r.y0 = std::clamp(tops[i], 0.0f, 1.0f) * skyH;
+        const float nextT = (i + 1 < tops.size()) ? tops[i + 1] : 1.0f;
+        r.y1 = std::clamp(nextT, 0.0f, 1.0f) * skyH;
+        if (r.y1 < r.y0) r.y1 = r.y0;   // 非遞增 → 零高度
+        out.push_back(r);
+    }
+    return out;
 }
 
 /// 單一道路條帶（梯形）的幾何；算式一字不差搬自 drawOutRunRoadLUT 原本的條帶迴圈。

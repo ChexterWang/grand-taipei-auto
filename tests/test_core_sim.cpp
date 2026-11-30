@@ -262,7 +262,8 @@ void testBackgroundConfigParse() {
               {"id":"s1","sky_image":"assets/backgrounds/sky_stage_1.png",
                "ground_image":"assets/backgrounds/ground_stage_1.png",
                "card_thumb_image":"assets/backgrounds/thumb_stage_1.png",
-               "sky_scroll_rate":0.5,"sky_parallax_factor":0.1},
+               "sky_scroll_rate":0.5,"sky_parallax_factor":0.1,
+               "sky_bands":[{"y":0.0,"color":"#56A1CC"},{"y":0.6,"color":"#72BDE1"}]},
               {"id":"s2"}
             ],
             "background":{"menu_image":"assets/backgrounds/menu_bg.png","enable_sky_image":false}})";
@@ -285,9 +286,53 @@ void testBackgroundConfigParse() {
         CHECK(cfg.background.menuImage == "assets/backgrounds/menu_bg.png");
         CHECK(!cfg.background.enableSkyImage);
         CHECK(cfg.background.enableGroundImage);          // 未寫 → 預設 true
+        // sky_bands：色表解析（y 遞增 + hex）
+        CHECK(cfg.stages[0].skyBands.size() == 2);
+        if (cfg.stages[0].skyBands.size() == 2) {
+            CHECK(nearf(cfg.stages[0].skyBands[0].y, 0.0f));
+            CHECK(cfg.stages[0].skyBands[0].hex == "#56A1CC");
+            CHECK(nearf(cfg.stages[0].skyBands[1].y, 0.6f));
+            CHECK(cfg.stages[0].skyBands[1].hex == "#72BDE1");
+        }
+        // 未寫 sky_bands → 空 vector（退回圖檔 / 兩色漸層）
+        CHECK(cfg.stages[1].skyBands.empty());
     }
     std::error_code ec;
     fs::remove(p, ec);
+}
+
+void testSkyBandRects() {
+    // 段頂 y 比例取自 docs/MISTRIA_STYLE_GUIDE.md 的「頂厚→中段薄→主色段最長→地平線再提亮」分佈
+    const std::vector<float> tops{0.00f, 0.28f, 0.40f, 0.48f, 0.54f, 0.60f, 0.82f, 0.86f, 0.89f};
+    const auto r = gta::render::skyBandRects(tops, 215.0f);
+    CHECK(r.size() == tops.size());
+    CHECK(nearf(r.front().y0, 0.0f));
+    CHECK(nearf(r.back().y1, 215.0f));                 // 最後一段延伸到地平線
+    // 段與段無縫：上一段 y1 == 下一段 y0
+    for (size_t i = 1; i < r.size(); ++i) CHECK(nearf(r[i - 1].y1, r[i].y0));
+    // 段厚不均：第一段（0→0.28）最厚，主色段（0.60→0.82）次之，中段最薄
+    CHECK(nearf(r[0].y1 - r[0].y0, 0.28f * 215.0f, 0.01f));
+    CHECK(nearf(r[5].y1 - r[5].y0, 0.22f * 215.0f, 0.01f));
+    CHECK(nearf(r[3].y1 - r[3].y0, 0.06f * 215.0f, 0.01f));
+    CHECK((r[0].y1 - r[0].y0) > (r[5].y1 - r[5].y0));
+    float best = 0.0f; size_t bi = 0;
+    for (size_t i = 0; i < r.size(); ++i) {
+        const float d = r[i].y1 - r[i].y0;
+        if (d > best) { best = d; bi = i; }
+    }
+    CHECK(bi == 0);
+    // 空輸入 / 零高度 → 空 vector（呼叫端退回兩色漸層）
+    CHECK(gta::render::skyBandRects({}, 215.0f).empty());
+    CHECK(gta::render::skyBandRects(tops, 0.0f).empty());
+    // y 非遞增 → 壓成零高度，不產生反向矩形
+    const auto bad = gta::render::skyBandRects({0.5f, 0.2f}, 100.0f);
+    CHECK(bad.size() == 2);
+    CHECK(bad[0].y1 >= bad[0].y0);
+    CHECK(nearf(bad[1].y1, 100.0f));
+    // 超出 [0,1] 的 y 被 clamp
+    const auto cl = gta::render::skyBandRects({-0.5f, 1.5f}, 100.0f);
+    CHECK(nearf(cl[0].y0, 0.0f));
+    CHECK(nearf(cl[0].y1, 100.0f));
 }
 
 } // namespace
@@ -308,6 +353,7 @@ TEST_CASE("BackgroundLayout derives its rects from RoadGeometry") { testBackgrou
 TEST_CASE("Card thumb rect matches real stage cards (250x140)") { testCardThumbRect(); }
 TEST_CASE("skyWindow keeps aspect, wraps source X, degrades for narrow textures") { testSkyWindow(); }
 TEST_CASE("roadStrip matches Projection mapping and keeps +1px overlap") { testRoadStripGeometry(); }
+TEST_CASE("skyBandRects maps band tops to seamless pixel ranges") { testSkyBandRects(); }
 TEST_CASE("StageDef/BackgroundConfig image fields parse and default to empty") { testBackgroundConfigParse(); }
 #else
 int main() {
@@ -326,8 +372,9 @@ int main() {
     testCardThumbRect();
     testSkyWindow();
     testRoadStripGeometry();
+    testSkyBandRects();
     testBackgroundConfigParse();
-    std::cout << "[PASS] All 16 M4 pure-C++17 headless unit tests succeeded!\n";
+    std::cout << "[PASS] All 17 M4 pure-C++17 headless unit tests succeeded!\n";
     return 0;
 }
 #endif

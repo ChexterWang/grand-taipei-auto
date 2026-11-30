@@ -154,6 +154,30 @@ void drawMenuParallaxBg(gta::assets::AssetManager& assets, const gta::config::Ba
     }
 }
 
+/// 依 sky_bands 色表繪製「階梯色帶」天空（取代平滑漸層 / 圖檔）。
+/// 回傳 false 代表沒有色表，呼叫端自行退回圖檔或兩色漸層。
+/// 段與段之間 +1px 重疊防縫隙（與 roadStrip 同一慣例），最後一段不超出 dst 底邊。
+bool drawSkyBands(const std::vector<gta::config::SkyBand>& bands,
+                  float x, float y, float w, float h) {
+    if (bands.empty() || w <= 0.0f || h <= 0.0f) return false;
+    std::vector<float> tops;
+    tops.reserve(bands.size());
+    for (const auto& b : bands) tops.push_back(b.y);
+    const auto rects = gta::render::skyBandRects(tops, h);
+    const int x0    = static_cast<int>(std::floor(x));
+    const int wInt  = static_cast<int>(std::ceil(w));
+    const int limit = static_cast<int>(std::ceil(y + h));
+    for (size_t i = 0; i < rects.size(); ++i) {
+        const int y0 = static_cast<int>(std::floor(y + rects[i].y0));
+        int yBot = static_cast<int>(std::ceil(y + rects[i].y1)) + 1;   // +1 防縫隙
+        if (yBot > limit) yBot = limit;
+        const int hh = yBot - y0;
+        if (hh <= 0) continue;
+        DrawRectangle(x0, y0, wInt, hh, gta::assets::parseHexColor(bands[i].hex));
+    }
+    return true;
+}
+
 void drawOutRunRoadLUT(
     gta::assets::AssetManager& assets,
     const gta::render::BackgroundLayout& layout,
@@ -169,11 +193,15 @@ void drawOutRunRoadLUT(
     const int H = static_cast<int>(geo.viewportH);
     const int horizonY = static_cast<int>(geo.horizonY);
 
-    const Texture2D* sky = (bg.sky && !stage.skyImage.empty())
+    // 優先級：色帶色表（極小色版質感）> 天空圖檔（可捲動）> 兩色漸層（舊行為）
+    const bool hasBands = bg.sky && !stage.skyBands.empty();
+    const Texture2D* sky = (!hasBands && bg.sky && !stage.skyImage.empty())
         ? assets.getTexture(stage.skyImage, false,
                             gta::assets::TexFilter::Bilinear, gta::assets::TexWrap::Repeat)
         : nullptr;
-    if (sky) {
+    if (hasBands) {
+        drawSkyBands(stage.skyBands, 0.0f, 0.0f, static_cast<float>(W), static_cast<float>(horizonY));
+    } else if (sky) {
         const auto win = layout.skyWindow(static_cast<float>(sky->width), static_cast<float>(sky->height),
                                           distanceM, lut.offsetAtP(0.0f),
                                           stage.skyScrollRate, stage.skyParallaxFactor);
@@ -1231,6 +1259,8 @@ int main() {
                                    Rectangle{0, 0, static_cast<float>(thumbTex->width), static_cast<float>(thumbTex->height)},
                                    Rectangle{std::floor(thumb.x), std::floor(thumb.y), std::floor(thumb.w), thumb.h},
                                    Vector2{0, 0}, 0.0f, unlocked ? WHITE : Fade(GRAY, 0.5f));
+                } else if (!st.skyBands.empty()) {
+                    drawSkyBands(st.skyBands, thumb.x, thumb.y, thumb.w, thumb.h);
                 } else {
                     DrawRectangleGradientV(static_cast<int>(r.x + 14), static_cast<int>(r.y + 84),
                                            static_cast<int>(r.width - 28), 140,
