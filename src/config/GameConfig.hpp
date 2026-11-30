@@ -19,11 +19,11 @@ struct FontConfig {
 
 struct DriftConfig {
     float speedRetention = 0.88f;
-    float tier1BlueSec   = 0.55f;
+    float tier1BlueSec   = 0.40f;
     float tier1BoostKmh  = 18.0f;
-    float tier2OrangeSec = 1.25f;
+    float tier2OrangeSec = 0.90f;
     float tier2BoostKmh  = 28.0f;
-    float tier3PinkSec   = 2.0f;
+    float tier3PinkSec   = 1.40f;
     float tier3BoostKmh  = 40.0f;
 };
 

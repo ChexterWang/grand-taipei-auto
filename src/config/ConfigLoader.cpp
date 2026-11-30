@@ -96,11 +96,11 @@ bool ConfigLoader::load(GameConfig& outConfig, std::string& outError) {
             if (ph.contains("drift")) {
                 const auto& d = ph["drift"];
                 cfg.physics.drift.speedRetention = d.value("speed_retention", 0.88f);
-                cfg.physics.drift.tier1BlueSec   = d.value("tier1_blue_sec", 0.55f);
+                cfg.physics.drift.tier1BlueSec   = d.value("tier1_blue_sec", 0.40f);
                 cfg.physics.drift.tier1BoostKmh  = d.value("tier1_boost_kmh", 18.0f);
-                cfg.physics.drift.tier2OrangeSec = d.value("tier2_orange_sec", 1.25f);
+                cfg.physics.drift.tier2OrangeSec = d.value("tier2_orange_sec", 0.90f);
                 cfg.physics.drift.tier2BoostKmh  = d.value("tier2_boost_kmh", 28.0f);
-                cfg.physics.drift.tier3PinkSec   = d.value("tier3_pink_sec", 2.0f);
+                cfg.physics.drift.tier3PinkSec   = d.value("tier3_pink_sec", 1.40f);
                 cfg.physics.drift.tier3BoostKmh  = d.value("tier3_boost_kmh", 40.0f);
             }
         }

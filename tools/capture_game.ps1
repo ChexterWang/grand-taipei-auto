@@ -61,18 +61,36 @@ try {
     [void][W32]::SetWindowPos($h, [IntPtr](-1), 40, 40, 0, 0, 0x0001)   # HWND_TOPMOST，避免被主控台視窗遮住
     [W32]::Focus($h)
 
-    $vk = @{ ENTER = 0x0D; SPACE = 0x20; ESC = 0x1B; F1 = 0x70; LEFT = 0x25; UP = 0x26; RIGHT = 0x27; DOWN = 0x28; BACK = 0x08 }
+    $vk = @{ ENTER = 0x0D; SPACE = 0x20; ESC = 0x1B; F1 = 0x70; LEFT = 0x25; UP = 0x26; RIGHT = 0x27; DOWN = 0x28; BACK = 0x08; SHIFT = 0x10 }
     function Get-Vk([string]$k) { if ($vk.ContainsKey($k)) { return [byte]$vk[$k] } else { return [byte][char]$k.ToUpper() } }
     function Key-Down([byte]$v) { [W32]::Key($v, $false) }
     function Key-Up([byte]$v)   { [W32]::Key($v, $true) }
     function Client-Origin { $p = New-Object W32+POINT; [void][W32]::ClientToScreen($h, [ref]$p); $r = New-Object W32+RECT; [void][W32]::GetClientRect($h, [ref]$r); return @{ X = $p.X; Y = $p.Y; W = $r.R; H = $r.B } }
+    function Take-Shot([string]$name) {
+        $o = Client-Origin
+        $bmp = New-Object System.Drawing.Bitmap $o.W, $o.H
+        $g = [System.Drawing.Graphics]::FromImage($bmp)
+        $g.CopyFromScreen($o.X, $o.Y, 0, 0, (New-Object System.Drawing.Size $o.W, $o.H))
+        $file = Join-Path $out "$name.png"
+        $bmp.Save($file, [System.Drawing.Imaging.ImageFormat]::Png)
+        $g.Dispose(); $bmp.Dispose()
+        "shot -> $file ($($o.W)x$($o.H))"
+    }
 
     foreach ($step in $Steps.Split(';')) {
         $name, $arg = $step.Split(':', 2)
         switch ($name) {
             'wait'  { Start-Sleep -Milliseconds ([int]([double]$arg * 1000)) }
             'key'   { [W32]::Focus($h); $v = Get-Vk $arg; Key-Down $v; Start-Sleep -Milliseconds 90; Key-Up $v; Start-Sleep -Milliseconds 150 }
-            'hold'  { $k, $sec = $arg.Split(','); $v = Get-Vk $k; Key-Down $v; Start-Sleep -Milliseconds ([int]([double]$sec * 1000)); Key-Up $v }
+            # hold:<KEY>[+<KEY>...],<秒>[,<截圖名>]：同時按住多個鍵（例 SHIFT+D）；有第三欄就在放開之前截圖（拍到「按住中」的畫面）
+            'hold'  {
+                $p = $arg.Split(',')
+                $vs = @($p[0].Split('+') | ForEach-Object { Get-Vk $_ })
+                foreach ($v in $vs) { Key-Down $v }
+                Start-Sleep -Milliseconds ([int]([double]$p[1] * 1000))
+                if ($p.Count -ge 3) { Take-Shot $p[2] }
+                foreach ($v in $vs) { Key-Up $v }
+            }
             'click' {
                 $x, $y = $arg.Split(',') | ForEach-Object { [double]$_ }
                 $o = Client-Origin
@@ -82,16 +100,7 @@ try {
                 [W32]::mouse_event(2, 0, 0, 0, [UIntPtr]::Zero); Start-Sleep -Milliseconds 80; [W32]::mouse_event(4, 0, 0, 0, [UIntPtr]::Zero)
                 Start-Sleep -Milliseconds 200
             }
-            'shot'  {
-                $o = Client-Origin
-                $bmp = New-Object System.Drawing.Bitmap $o.W, $o.H
-                $g = [System.Drawing.Graphics]::FromImage($bmp)
-                $g.CopyFromScreen($o.X, $o.Y, 0, 0, (New-Object System.Drawing.Size $o.W, $o.H))
-                $file = Join-Path $out "$arg.png"
-                $bmp.Save($file, [System.Drawing.Imaging.ImageFormat]::Png)
-                $g.Dispose(); $bmp.Dispose()
-                "shot -> $file ($($o.W)x$($o.H))"
-            }
+            'shot'  { Take-Shot $arg }
             default { throw "unknown step: $step" }
         }
     }

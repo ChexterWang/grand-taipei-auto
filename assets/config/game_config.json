@@ -34,11 +34,11 @@
     "centrifugal_factor": 0.52,
     "drift": {
       "speed_retention": 0.88,
-      "tier1_blue_sec": 0.55,
+      "tier1_blue_sec": 0.40,
       "tier1_boost_kmh": 18.0,
-      "tier2_orange_sec": 1.25,
+      "tier2_orange_sec": 0.90,
       "tier2_boost_kmh": 28.0,
-      "tier3_pink_sec": 2.0,
+      "tier3_pink_sec": 1.40,
       "tier3_boost_kmh": 40.0
     }
   },

@@ -66,7 +66,27 @@ void testCarPhysicsDriftAndHitstop() {
     car.speedKmh = 60.0f;
 
     gta::sim::CarInput driftIn{1.0f, true, false, true};
-    for (int i = 0; i < 126; ++i) {
+    // 集氣門檻（2026-11-30 加快）：藍 0.40 s、橘 0.90 s、粉 1.40 s。這裡鎖住三階的邊界，避免有人改回舊值卻沒發現。
+    CHECK(std::fabs(cfg.drift.tier1BlueSec - 0.40f) < 1e-4f);
+    CHECK(std::fabs(cfg.drift.tier2OrangeSec - 0.90f) < 1e-4f);
+    CHECK(std::fabs(cfg.drift.tier3PinkSec - 1.40f) < 1e-4f);
+    int frame = 0;
+    const auto holdUntil = [&](int frames) {
+        for (; frame < frames; ++frame) gta::sim::stepCarPhysics(car, driftIn, cfg, 0.5f, 1.0f / 60.0f);
+    };
+    holdUntil(18);  // 0.30 s
+    CHECK(car.driftTier == gta::sim::DriftTier::None);
+    holdUntil(30);  // 0.50 s
+    CHECK(car.driftTier == gta::sim::DriftTier::Blue);
+    holdUntil(48);  // 0.80 s
+    CHECK(car.driftTier == gta::sim::DriftTier::Blue);
+    holdUntil(60);  // 1.00 s
+    CHECK(car.driftTier == gta::sim::DriftTier::Orange);
+    holdUntil(78);  // 1.30 s
+    CHECK(car.driftTier == gta::sim::DriftTier::Orange);
+    holdUntil(90);  // 1.50 s
+    CHECK(car.driftTier == gta::sim::DriftTier::Pink);
+    for (; frame < 126; ++frame) {
         gta::sim::stepCarPhysics(car, driftIn, cfg, 0.5f, 1.0f / 60.0f);
     }
     CHECK(car.driftTier == gta::sim::DriftTier::Pink);
