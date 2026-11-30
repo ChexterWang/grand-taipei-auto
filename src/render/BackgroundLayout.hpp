@@ -59,6 +59,11 @@ inline BackgroundLayout BackgroundLayout::from(const sim::RoadGeometry& g) {
     return L;
 }
 
+/// 選關卡片 thumb 內部版型（沿用舊 PNG thumb 的比例）：
+/// 地平線在 thumb 高度的 54% 處；路面三角由地平線中央向下展開，底邊半寬 = thumb 寬 × 0.38。
+inline constexpr float kCardThumbHorizon      = 0.54f;
+inline constexpr float kCardThumbRoadHalfBase = 0.38f;
+
 /// 天空色帶幾何：輸入各段「頂端 y 比例」（0..1），輸出相對應的像素 y 區間。
 /// 最後一段延伸到 skyH；y 非遞增時該段壓成零高度（不會產生反向矩形）。
 /// 空輸入或 skyH <= 0 回傳空 vector，呼叫端退回兩色漸層。

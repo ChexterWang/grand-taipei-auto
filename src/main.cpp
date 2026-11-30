@@ -178,6 +178,38 @@ bool drawSkyBands(const std::vector<gta::config::SkyBand>& bands,
     return true;
 }
 
+/// 地平線以下的地面色。遊戲中與選關卡片 thumb 共用，避免兩處各寫一份而漂移。
+Color stageGroundColor(const gta::config::StageDef& stage) {
+    return (stage.sideTheme == "desert_storm") ? Color{92, 64, 40, 255}
+                                               : Color{28, 38, 46, 255};
+}
+
+/// 全畫面能見度霧的顏色（alpha 已含 visibilityFog 強度）。遊戲中與選關卡片 thumb 共用。
+Color stageFogColor(const gta::config::StageDef& stage) {
+    return (stage.sideTheme == "desert_storm")
+        ? Color{180, 110, 45, static_cast<unsigned char>(stage.visibilityFog * 255)}
+        : Color{200, 220, 235, static_cast<unsigned char>(stage.visibilityFog * 180)};
+}
+
+/// 選關卡片 thumb：用「遊戲中同一份」色帶天空 + 地面 + 路面三角（+ 同一層霧），縮成一張小場景。
+/// 版型沿用舊 PNG thumb（天空約佔上 54%、路面三角由地平線中央向下展開），
+/// 這樣卡片看到的就是進關後看到的配色，而不是另一套圖。
+void drawStageThumbScene(const gta::config::StageDef& st, const gta::render::RectF& t, bool unlocked) {
+    const float x = std::floor(t.x), y = std::floor(t.y), w = std::floor(t.w), h = t.h;
+    const float skyH = std::floor(h * gta::render::kCardThumbHorizon);
+    drawSkyBands(st.skyBands, x, y, w, skyH);
+    DrawRectangle(static_cast<int>(x), static_cast<int>(y + skyH), static_cast<int>(w),
+                  static_cast<int>(h - skyH), stageGroundColor(st));
+    const Vector2 apex{x + w * 0.5f, y + skyH};
+    const float halfBase = w * gta::render::kCardThumbRoadHalfBase;
+    DrawTriangle(apex, Vector2{apex.x - halfBase, y + h}, Vector2{apex.x + halfBase, y + h},
+                 gta::assets::parseHexColor(st.roadHex));
+    if (st.visibilityFog > 0.01f) DrawRectangle(static_cast<int>(x), static_cast<int>(y), static_cast<int>(w),
+                                                static_cast<int>(h), stageFogColor(st));
+    if (!unlocked) DrawRectangle(static_cast<int>(x), static_cast<int>(y), static_cast<int>(w),
+                                 static_cast<int>(h), Color{15, 23, 42, 140});   // 與鎖定卡片底色同調
+}
+
 void drawOutRunRoadLUT(
     gta::assets::AssetManager& assets,
     const gta::render::BackgroundLayout& layout,
@@ -216,10 +248,7 @@ void drawOutRunRoadLUT(
                                gta::assets::parseHexColor(stage.skyBotHex));
     }
 
-    const Color groundCol = (stage.sideTheme == "desert_storm")
-        ? Color{92, 64, 40, 255}
-        : Color{28, 38, 46, 255};
-    DrawRectangle(0, horizonY, W, H - horizonY, groundCol);
+    DrawRectangle(0, horizonY, W, H - horizonY, stageGroundColor(stage));
 
     const Color roadColA = gta::assets::parseHexColor(stage.roadHex);
     const Color roadColB = Color{38, 43, 52, 255};
@@ -1252,15 +1281,18 @@ int main() {
                                             unlocked ? (hover ? GOLD : SKYBLUE) : DARKGRAY);
                 // 真實卡片 r = {56 + i*296, 214, 278, 440} → thumb 第 0 張 = {70, 298, 250, 140}
                 const gta::render::RectF thumb = bgLayout.cardThumbRect({r.x, r.y, r.width, r.height});
-                const Texture2D* thumbTex = (bgParams.sky && !st.cardThumbImage.empty())
+                // 優先級與遊戲中天空一致：色帶（受 sky 開關控制）> thumb 圖檔 > 兩色漸層。
+                // 舊版先看 PNG，導致卡片顯示舊圖、進關卻是新色帶天空（兩者不同色）。
+                const bool thumbFromBands = bgParams.sky && !st.skyBands.empty();
+                const Texture2D* thumbTex = (!thumbFromBands && bgParams.sky && !st.cardThumbImage.empty())
                     ? assets.getTexture(st.cardThumbImage, false) : nullptr;
-                if (thumbTex) {
+                if (thumbFromBands) {
+                    drawStageThumbScene(st, thumb, unlocked);
+                } else if (thumbTex) {
                     DrawTexturePro(*thumbTex,
                                    Rectangle{0, 0, static_cast<float>(thumbTex->width), static_cast<float>(thumbTex->height)},
                                    Rectangle{std::floor(thumb.x), std::floor(thumb.y), std::floor(thumb.w), thumb.h},
                                    Vector2{0, 0}, 0.0f, unlocked ? WHITE : Fade(GRAY, 0.5f));
-                } else if (!st.skyBands.empty()) {
-                    drawSkyBands(st.skyBands, thumb.x, thumb.y, thumb.w, thumb.h);
                 } else {
                     DrawRectangleGradientV(static_cast<int>(r.x + 14), static_cast<int>(r.y + 84),
                                            static_cast<int>(r.width - 28), 140,
@@ -1445,10 +1477,7 @@ int main() {
             EndMode2D();
 
             if (stage.visibilityFog > 0.01f) {
-                const Color fogCol = (stage.sideTheme == "desert_storm")
-                    ? Color{180, 110, 45, static_cast<unsigned char>(stage.visibilityFog * 255)}
-                    : Color{200, 220, 235, static_cast<unsigned char>(stage.visibilityFog * 180)};
-                DrawRectangle(0, 0, cfg.viewport.width, cfg.viewport.height, fogCol);
+                DrawRectangle(0, 0, cfg.viewport.width, cfg.viewport.height, stageFogColor(stage));
             }
             if (speedFlashTimer > 0.0f) {
                 DrawRectangle(0, 0, cfg.viewport.width, cfg.viewport.height, Fade(WHITE, speedFlashTimer * 2.5f));

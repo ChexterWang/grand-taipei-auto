@@ -294,39 +294,39 @@
       "sky_bands": [
         {
           "y": 0.0,
-          "color": "#56A1CC"
+          "color": "#162447"
         },
         {
           "y": 0.28,
-          "color": "#5BA6D0"
+          "color": "#192950"
         },
         {
           "y": 0.4,
-          "color": "#61ACD4"
+          "color": "#1C2E59"
         },
         {
           "y": 0.48,
-          "color": "#66B1D8"
+          "color": "#1F3362"
         },
         {
           "y": 0.54,
-          "color": "#6CB7DD"
+          "color": "#21396A"
         },
         {
           "y": 0.6,
-          "color": "#72BDE1"
+          "color": "#243E73"
         },
         {
           "y": 0.82,
-          "color": "#78C2E5"
+          "color": "#27447C"
         },
         {
           "y": 0.86,
-          "color": "#7EC8E9"
+          "color": "#2A4985"
         },
         {
           "y": 0.89,
-          "color": "#85CEED"
+          "color": "#2D4F8E"
         }
       ],
       "spawn_interval_sec": 1.25,
@@ -378,39 +378,39 @@
       "sky_bands": [
         {
           "y": 0.0,
-          "color": "#080E66"
+          "color": "#0F0C29"
         },
         {
           "y": 0.28,
-          "color": "#0B136E"
+          "color": "#120F30"
         },
         {
           "y": 0.4,
-          "color": "#0F1975"
+          "color": "#161238"
         },
         {
           "y": 0.48,
-          "color": "#121F7D"
+          "color": "#1A163F"
         },
         {
           "y": 0.54,
-          "color": "#172585"
+          "color": "#1E1946"
         },
         {
           "y": 0.6,
-          "color": "#1B2C8C"
+          "color": "#221D4D"
         },
         {
           "y": 0.82,
-          "color": "#203394"
+          "color": "#262255"
         },
         {
           "y": 0.86,
-          "color": "#253B9C"
+          "color": "#2B265C"
         },
         {
           "y": 0.89,
-          "color": "#2A43A3"
+          "color": "#302B63"
         }
       ],
       "spawn_interval_sec": 0.95,
@@ -462,39 +462,39 @@
       "sky_bands": [
         {
           "y": 0.0,
-          "color": "#608FB2"
+          "color": "#132A13"
         },
         {
           "y": 0.28,
-          "color": "#6797B8"
+          "color": "#163016"
         },
         {
           "y": 0.4,
-          "color": "#6D9EBE"
+          "color": "#1A3519"
         },
         {
           "y": 0.48,
-          "color": "#74A6C4"
+          "color": "#1D3B1C"
         },
         {
           "y": 0.54,
-          "color": "#7BAEC9"
+          "color": "#21401F"
         },
         {
           "y": 0.6,
-          "color": "#82B6CF"
+          "color": "#254622"
         },
         {
           "y": 0.82,
-          "color": "#89BED5"
+          "color": "#294C25"
         },
         {
           "y": 0.86,
-          "color": "#91C5DB"
+          "color": "#2D5129"
         },
         {
           "y": 0.89,
-          "color": "#99CDE0"
+          "color": "#31572C"
         }
       ],
       "spawn_interval_sec": 0.85,
@@ -546,39 +546,39 @@
       "sky_bands": [
         {
           "y": 0.0,
-          "color": "#572E13"
+          "color": "#5C2C06"
         },
         {
           "y": 0.28,
-          "color": "#673A1A"
+          "color": "#683208"
         },
         {
           "y": 0.4,
-          "color": "#774722"
+          "color": "#73380A"
         },
         {
           "y": 0.48,
-          "color": "#87552B"
+          "color": "#7E3E0C"
         },
         {
           "y": 0.54,
-          "color": "#966435"
+          "color": "#8A440E"
         },
         {
           "y": 0.6,
-          "color": "#A67340"
+          "color": "#964A10"
         },
         {
           "y": 0.82,
-          "color": "#B6844C"
+          "color": "#A15013"
         },
         {
           "y": 0.86,
-          "color": "#C69559"
+          "color": "#AC5716"
         },
         {
           "y": 0.89,
-          "color": "#D6A667"
+          "color": "#B85D19"
         }
       ],
       "spawn_interval_sec": 0.65,
