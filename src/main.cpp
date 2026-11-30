@@ -538,7 +538,7 @@ int main() {
     bool isPausedHelp      = false;
     float endingBannerTimer = 0.0f;
     std::string lastTitleBadge;
-    float transitionTimer  = 3.0f;
+    float loadingElapsed   = 0.0f; // loading 畫面已停留秒數；只驅動滑入動畫，不再自動發車
     float hotReloadTimer   = 0.0f;
     float spawnTimer       = 1.0f;
     float crosswalkTimer   = 11.0f;
@@ -704,8 +704,11 @@ int main() {
         if (scene == AppScene::HelpScreen) {
             if (IsKeyPressed(KEY_ESCAPE) || IsKeyPressed(KEY_H)) scene = AppScene::TitleMenu;
         } else if (scene == AppScene::TransitionLoading) {
-            transitionTimer -= rawDt;
-            if (transitionTimer <= 0.0f || IsKeyPressed(KEY_SPACE) || IsKeyPressed(KEY_ENTER)) {
+            // 按鍵一律在 update 階段判斷（不要放到繪製階段，否則同一幀可能被重複處理）
+            loadingElapsed += rawDt;
+            if (IsKeyPressed(KEY_ESCAPE)) {
+                scene = AppScene::MapSelect;
+            } else if (IsKeyPressed(KEY_SPACE) || IsKeyPressed(KEY_ENTER)) {
                 startStageRun(false);
             }
         } else if (scene == AppScene::Leaderboard) {
@@ -1251,14 +1254,15 @@ int main() {
 
                 if (hover && IsMouseButtonPressed(MOUSE_BUTTON_LEFT)) {
                     selectedStageIdx = i;
-                    transitionTimer  = 3.0f;
+                    loadingElapsed   = 0.0f;
                     scene = AppScene::TransitionLoading;
                 }
             }
         } else if (scene == AppScene::TransitionLoading) {
             drawMenuParallaxBg(assets, cfg.background, bgParams.menu, W, H, static_cast<float>(GetTime()));
             const auto& st = getStage(selectedStageIdx);
-            const float animT = gta::core::easeOutCubic(1.0f - std::clamp(transitionTimer / 3.0f, 0.0f, 1.0f));
+            // 除以 3 秒：與改版前從 3.0 秒倒數進入時的滑入曲線完全相同
+            const float animT = gta::core::easeOutCubic(std::clamp(loadingElapsed / 3.0f, 0.0f, 1.0f));
             const float slideX = (1.0f - animT) * -45.0f;
 
             DrawRectangleRounded(Rectangle{110, 100, W - 220, H - 200}, 0.06f, 8, Color{15, 23, 42, 240});
@@ -1278,11 +1282,14 @@ int main() {
             DrawTextEx(assets.uiFont(), st.tip.headline.c_str(), Vector2{525, 304}, 24, 1, GOLD);
             DrawTextEx(assets.uiFont(), st.tip.memeText.c_str(), Vector2{525, 352}, 20, 1, WHITE);
 
-            DrawTextEx(assets.uiFont(), TextFormat("%.1f 秒後自動發車...", std::max(0.0f, transitionTimer)),
-                       Vector2{505, 514}, 20, 1, LIGHTGRAY);
-            if (uiButton(assets.uiFont(), Rectangle{890, 500, 235, 54}, "立即發車 [Space]", SKYBLUE, WHITE, BLACK, 22)) {
+            if (uiButton(assets.uiFont(), Rectangle{505, 500, 200, 54}, "返回選關 [Esc]", Color{51, 65, 85, 240}, LIGHTGRAY, WHITE, 20)) {
+                scene = AppScene::MapSelect;
+            }
+            if (uiButton(assets.uiFont(), Rectangle{890, 500, 235, 54}, "出發 [Space]", SKYBLUE, WHITE, BLACK, 22)) {
                 startStageRun(false);
             }
+            const float startPulse = 0.7f + 0.3f * std::sin(static_cast<float>(GetTime()) * 4.0f); // 0.4~1.0，最暗時仍看得到
+            DrawTextEx(assets.uiFont(), "按 [Space] 開始", Vector2{505, 574}, 20, 1, Fade(WHITE, startPulse));
         } else if (scene == AppScene::Playing || scene == AppScene::EndingBanner) {
             const auto& stage = getStage(tutorial.active ? 0 : selectedStageIdx);
             const float shakeX = (scene == AppScene::Playing && car.shakeTimer > 0.0f) ? static_cast<float>(GetRandomValue(-8, 8)) : 0.0f;
@@ -1566,13 +1573,13 @@ int main() {
                 scene = AppScene::MapSelect;
             }
             if (uiButton(assets.uiFont(), Rectangle{430, 548, 210, 56}, "再挑戰一次", SKYBLUE, WHITE, BLACK, 22)) {
-                transitionTimer = 2.5f;
+                loadingElapsed = 0.0f;
                 scene = AppScene::TransitionLoading;
             }
             if (isWin && selectedStageIdx < static_cast<int>(cfg.stages.size()) - 1) {
                 if (uiButton(assets.uiFont(), Rectangle{664, 548, 240, 56}, "挑戰下一關 >>", Color{16, 185, 129, 255}, WHITE, BLACK, 22)) {
                     selectedStageIdx++;
-                    transitionTimer = 3.0f;
+                    loadingElapsed = 0.0f;
                     scene = AppScene::TransitionLoading;
                 }
             }
