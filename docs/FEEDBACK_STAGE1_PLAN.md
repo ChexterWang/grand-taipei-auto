@@ -4,7 +4,8 @@
 |---|---|
 | 日期 | 2026-11-30 |
 | 基準 | commit `0cf0cc8`（本文所有行號都以此為準，動工後會漂移） |
-| 性質 | **只含計畫，尚未修改任何遊戲程式碼** |
+| 性質 | 計畫文件，寫這份時尚未動工 |
+| 狀態 | 2026-11-30 已實作完成（branch `feat/feedback-stage1`），結果見 [`FEEDBACK_STAGE1_REPORT.md`](FEEDBACK_STAGE1_REPORT.md)。本文保留當時的計畫，與實作不同之處以完成報告為準 |
 | 範圍 | B4 退出關卡、C1 loading 改按鍵、C4 逐步提示、C5 HUD 逐步出現、B1 積分增加提示 |
 | 名詞 | 本文的「Stage 1」指「第一批實作」，和遊戲裡的關卡一無關；遊戲關卡一律寫「關卡一」 |
 | 來源 | [`FEEDBACK_EVALUATION.md`](FEEDBACK_EVALUATION.md) §3、[`FEEDBACK_NOTES.md`](FEEDBACK_NOTES.md) |
@@ -18,7 +19,7 @@
 
 第一，評估報告對 B4 的現況寫錯了。暫停畫面其實已經有「放棄並回主選單」，真正缺的是「重新開始」，以及玩家根本不知道可以按 Esc（HUD 只寫 `[H] 說明`）。所以 B4 比預估輕，重點從「新增退出」變成「讓玩家找得到、加上重新開始」。
 
-第二，**新增的中文字如果不在字集裡，會顯示成方塊**。遊戲執行時的字型只收 `game_config.json`、`leaderboard.json`、`ui_charset.txt` 三個來源的字，程式碼裡寫死的字串不算。我實測「重」「新」都不在字集裡，所以 B4 的「重新開始」按鈕不處理就會破字。五項都要過同一道字集檢查（附錄 A）。
+第二，**新增的中文字不一定能顯示**，而且原因不只一個。遊戲執行時的字型只收 `game_config.json`、`leaderboard.json`、`ui_charset.txt` 三個來源的字，程式碼裡寫死的字串不算；動工後又發現，內附的 `NotoSansTC-Bold.otf` 其實是約三千字的子集字型，字型檔裡沒有的字，補了字集也不會顯示（畫面上直接消失）。實測「重」「新」「欄」「表」「雷」都不在字型裡，所以 B4 的按鈕沒有採用「重新開始」。五項都要過同一道檢查，現在由 `tools/check_charset.py` 同時檢查字集與字型檔（附錄 A）。
 
 第三，五項都要改 `main.cpp` 的 HUD 繪製區與更新區，所以必須**單一視窗、依序執行**，不能分給多個視窗平行做，否則一定撞檔。
 
@@ -308,38 +309,14 @@ A 系列手感（Hitbox、Shift、加速度、撞擊減速）、B2 透視、B3 �
 
 ---
 
-## 附錄 A：字集檢查腳本
+## 附錄 A：字集與字型檢查
 
-做法：蒐集 `src/**/*.cpp`、`src/**/*.hpp` 裡所有雙引號字串中的非 ASCII 字元（中文、全形標點、符號都算），比對遊戲執行時實際載入的三個來源（`game_config.json`、`leaderboard.json`、`ui_charset.txt`）。只掃字串，不掃註解。
+腳本已放在 `tools/check_charset.py`，這裡不再重複貼程式碼，避免兩份內容漂移。做法：蒐集 `src/**/*.cpp`、`src/**/*.hpp` 裡所有雙引號字串中的非 ASCII 字元（只掃字串，不掃註解），分兩關檢查：
 
-```python
-import re, sys, pathlib
+1. 字集：字有沒有出現在 `game_config.json`、`leaderboard.json`、`ui_charset.txt`（遊戲啟動時只把這些字交給 raylib 點陣化）。
+2. 字型檔：字形有沒有在 `assets/fonts/NotoSansTC-Bold.otf` 的 cmap 裡（需要 fontTools，Workspace 的 uv 環境有；找不到時只做第一關並印警告）。
 
-root = pathlib.Path(sys.argv[1] if len(sys.argv) > 1 else ".")
-
-def cjk(s):
-    return {c for c in s if ord(c) > 0x7F}
-
-have = set()
-for p in ["assets/config/game_config.json", "assets/config/leaderboard.json", "assets/fonts/ui_charset.txt"]:
-    f = root / p
-    if f.exists():
-        have |= cjk(f.read_text(encoding="utf-8"))
-
-need = set()
-for f in list(root.glob("src/**/*.cpp")) + list(root.glob("src/**/*.hpp")):
-    for line in f.read_text(encoding="utf-8").splitlines():
-        cut = line.index("//") if "//" in line else len(line)
-        for m in re.finditer(r'"([^"\n]*)"', line[:cut]):
-            need |= cjk(m.group(1))
-
-miss = sorted(need - have)
-print("have", len(have), "need", len(need), "missing", len(miss))
-print("".join(miss))
-sys.exit(1 if miss else 0)
-```
-
-執行（在專案根目錄，用 Workspace 的 uv 環境）：`uv run python -I check_charset.py .`，結束碼 0 表示沒有缺字。這個版本有兩個限制：一是以第一個 `//` 當註解起點，所以含 `//` 的字串（例如網址）會被截斷，目前程式裡沒有這種中文字串；二是它只能保證「這個字有被要求載入」，不能保證 `NotoSansTC-Bold.otf` 本身有這個字形。新增的字如果是一般中文，字型一定有；如果是符號（例如 ✓、★），要看截圖確認有沒有顯示成方塊，能用純文字就不要用符號。
+執行（專案根目錄）：`uv run python -I tools/check_charset.py .`，結束碼 0 表示兩關都過。基準線是 `字集 have 496 need 419 缺 0`、`字型 cmap 3211 缺 0`。缺字時優先換成字型有的說法；真的需要的字，要請使用者決定是否擴充字型檔（見完成報告）。限制：以第一個 `//` 當註解起點，含 `//` 的字串會被截斷；符號類字元（例如 ✓、★）即使通過檢查，也建議看截圖確認。
 
 ## 附錄 B：Enter 被同一幀重複處理（已實機確認）
 
