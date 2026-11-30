@@ -68,7 +68,9 @@
    cmake --build --preset debug
    ctest --preset debug
    ```
-   預期 16 個測試全過（`tests/test_core_sim.cpp:296-311` 共 16 個 `TEST_CASE`）。`build/` 目前不存在，第一次會用 FetchContent 下載 raylib 等依賴，需要網路。PATH 裡的 cmake 是 Strawberry Perl 附的 3.29.2，另外有 MSVC 的 `cl`；實際用哪個產生器、exe 在哪，以 cmake 的輸出為準。README 寫的 `build/debug/Debug/GrandTaipeiAuto.exe` 是 MSVC 多設定檔的路徑，我沒有實際建置過，這點是 UNVERIFIED。找不到編譯器就回報使用者，不要自己安裝工具。
+   **實測結果（2026-11-30）**：16 個測試全過（`[doctest] test cases: 16 | 16 passed | 0 failed`）。這台機器的 cmake 是 Strawberry Perl 附的 3.29.2，產生器是 Ninja，編譯器是 Strawberry 的 GCC 13.2.0，所以執行檔在 `build/debug/GrandTaipeiAuto.exe` 與 `build/debug/gta_tests.exe`，不是 README 寫的 MSVC 路徑 `build/debug/Debug/...`。第一次建置要下載依賴，約 100 秒設定加數分鐘編譯。
+
+   **執行環境的坑**：在 Git Bash 裡直接跑 `ctest` 或 `gta_tests.exe` 會失敗，結束碼 `0xc0000139`（找不到 DLL 進入點）。原因是 Git Bash 的 `/mingw64/bin/libstdc++-6.dll` 排在 PATH 前面，蓋掉了 Strawberry GCC 用的那份。解法是執行前把 Strawberry 的 bin 放到 PATH 最前面：Git Bash 用 `export PATH="/c/ProgramData/Strawberry/c/bin:$PATH"`，PowerShell 用 `$env:PATH = "C:\ProgramData\Strawberry\c\bin;" + $env:PATH`。遊戲本體（`capture_game.ps1` 啟動的程式）同理。
 3. 字集基準：我已跑過附錄 A 的腳本，結果是 `have 496 need 419 missing 0`、結束碼 0，也就是現況 0 缺字（含 `•`、方向箭頭等非中文符號）。這是之後的對照線。
 4. 建立 `tools/check_charset.py`（內容就是附錄 A 的腳本，決定 6a），之後所有字集檢查都用 `uv run python -I tools/check_charset.py .`。
 5. 基準截圖，存進被 `.gitignore` 忽略的 `build/verify/before/`（`<exe>` 換成第 2 步確認的路徑）：
@@ -339,11 +341,11 @@ sys.exit(1 if miss else 0)
 
 執行（在專案根目錄，用 Workspace 的 uv 環境）：`uv run python -I check_charset.py .`，結束碼 0 表示沒有缺字。這個版本有兩個限制：一是以第一個 `//` 當註解起點，所以含 `//` 的字串（例如網址）會被截斷，目前程式裡沒有這種中文字串；二是它只能保證「這個字有被要求載入」，不能保證 `NotoSansTC-Bold.otf` 本身有這個字形。新增的字如果是一般中文，字型一定有；如果是符號（例如 ✓、★），要看截圖確認有沒有顯示成方塊，能用純文字就不要用符號。
 
-## 附錄 B：Enter 可能被同一幀重複處理（未驗證）
+## 附錄 B：Enter 被同一幀重複處理（已實機確認）
 
 標題畫面的「開始遊戲」判斷在繪製階段（:1137 附近，`... || IsKeyPressed(KEY_ENTER)`），成立時把 `scene` 設成 `IdInput`。同一幀稍後 ImGui 區塊（:1583 起）看到 `scene == IdInput`，它的「確認」判斷也含 `IsKeyPressed(KEY_ENTER)`（:1590），而 `IsKeyPressed` 在整幀內都是 true，所以可能直接跳到 `MapSelect`，使用者根本看不到輸入 ID 的視窗。這是我讀程式碼推出來的，**UNVERIFIED**。確認方法：
 
 ```powershell
 pwsh -File tools/capture_game.ps1 -Exe <exe> -OutDir build/verify/enter -Steps "wait:3;key:ENTER;wait:1;shot:after_enter"
 ```
-截圖若是選關畫面而不是 ID 輸入視窗，就成立。C1 與 B4 新增的按鍵判斷都放在 update 階段，就是為了不重蹈這個寫法。
+**確認結果（2026-11-30）**：截圖 `build/verify/before/after_enter.png` 顯示在標題畫面按一次 Enter 後直接進入「選擇關卡與駕駛模式」，沒有出現輸入 ID 的視窗，疑點成立。依決定 7a，本批不修，之後另開小 commit。C1 與 B4 新增的按鍵判斷都放在 update 階段，就是為了不重蹈這個寫法。
