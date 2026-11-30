@@ -362,10 +362,12 @@ void drawHelpOverlay(
     float H,
     bool isInGamePause,
     bool& outClose,
-    bool& outReturnToMenu
+    bool& outReturnToMenu,
+    bool& outRestart // 只有 isInGamePause 時才可能為 true
 ) {
     outClose = false;
     outReturnToMenu = false;
+    outRestart = false;
 
     DrawRectangle(0, 0, static_cast<int>(W), static_cast<int>(H), Color{9, 13, 22, 228});
     const Rectangle panel{90.0f, 44.0f, W - 180.0f, H - 88.0f};
@@ -418,7 +420,11 @@ void drawHelpOverlay(
     }
     if (isInGamePause) {
         if (uiButton(assets.uiFont(), Rectangle{panel.x + 314, panel.y + panel.height - 76, 220, 52},
-                     "放棄並回主選單", Color{190, 18, 60, 240}, Color{251, 113, 133, 255}, WHITE, 20)) {
+                     "從頭開始", Color{180, 83, 9, 245}, GOLD, WHITE, 21)) { // 不寫「重新開始」：字型子集沒有「重」「新」
+            outRestart = true;
+        }
+        if (uiButton(assets.uiFont(), Rectangle{panel.x + 554, panel.y + panel.height - 76, 220, 52},
+                     "放棄並回選關", Color{190, 18, 60, 240}, Color{251, 113, 133, 255}, WHITE, 20)) {
             outReturnToMenu = true;
         }
     }
@@ -536,6 +542,7 @@ int main() {
     std::vector<BulletComp> bullets;
 
     bool isPausedHelp      = false;
+    bool pendingRestart    = false; // 暫停選單按下「重新開始」後，下一幀 update 開頭才真正重開（不在繪製階段改場景）
     float endingBannerTimer = 0.0f;
     std::string lastTitleBadge;
     float loadingElapsed   = 0.0f; // loading 畫面已停留秒數；只驅動滑入動畫，不再自動發車
@@ -701,6 +708,12 @@ int main() {
         // =====================================================================
         // SCENE UPDATE
         // =====================================================================
+        if (pendingRestart) {
+            pendingRestart = false;
+            // 重新開始不經過 beginEndingSequence：不寫排行榜、不解鎖下一關；教學模式會回到教學第 1 步
+            if (scene == AppScene::Playing) startStageRun(tutorial.active);
+        }
+
         if (scene == AppScene::HelpScreen) {
             if (IsKeyPressed(KEY_ESCAPE) || IsKeyPressed(KEY_H)) scene = AppScene::TitleMenu;
         } else if (scene == AppScene::TransitionLoading) {
@@ -1154,8 +1167,8 @@ int main() {
             }
         } else if (scene == AppScene::HelpScreen) {
             drawMenuParallaxBg(assets, cfg.background, bgParams.menu, W, H, static_cast<float>(GetTime()));
-            bool closeHelp = false, retMenu = false;
-            drawHelpOverlay(assets, W, H, false, closeHelp, retMenu);
+            bool closeHelp = false, retMenu = false, unusedRestart = false;
+            drawHelpOverlay(assets, W, H, false, closeHelp, retMenu, unusedRestart);
             if (closeHelp || retMenu) scene = AppScene::TitleMenu;
         } else if (scene == AppScene::Leaderboard) {
             drawMenuParallaxBg(assets, cfg.background, bgParams.menu, W, H, static_cast<float>(GetTime()));
@@ -1514,6 +1527,11 @@ int main() {
                 DrawTextEx(assets.uiFont(), toastText.c_str(), Vector2{28, 664}, 20, 1, GOLD);
             }
 
+            // 常駐的暫停提示：不屬於任何會被教學隱藏的 HUD 群組（C5），新手一開始就看得到怎麼暫停離開
+            if (scene == AppScene::Playing && !isPausedHelp) {
+                DrawTextEx(assets.uiFont(), "[Esc] 暫停", Vector2{16, H - 22.0f}, 16, 1, Fade(LIGHTGRAY, 0.85f));
+            }
+
             // Dramatic 1.65s Freeze-Frame Ending Banner!
             if (scene == AppScene::EndingBanner) {
                 const bool isWin = (runStats.outcome == gta::sim::RunOutcome::Completed);
@@ -1531,13 +1549,14 @@ int main() {
 
             // In-Game Pause / Help Overlay
             if (scene == AppScene::Playing && isPausedHelp) {
-                bool closeHelp = false, retMenu = false;
-                drawHelpOverlay(assets, W, H, true, closeHelp, retMenu);
+                bool closeHelp = false, retMenu = false, restartRun = false;
+                drawHelpOverlay(assets, W, H, true, closeHelp, retMenu, restartRun);
                 if (closeHelp) isPausedHelp = false;
+                if (restartRun) pendingRestart = true;
                 if (retMenu) {
                     isPausedHelp = false;
                     tutorial.active = false;
-                    scene = AppScene::TitleMenu;
+                    scene = AppScene::MapSelect;
                 }
             }
         } else if (scene == AppScene::ResultReport) {
