@@ -428,7 +428,7 @@ void drawHelpOverlay(
     }
     if (isInGamePause) {
         if (uiButton(assets.uiFont(), Rectangle{panel.x + 314, panel.y + panel.height - 76, 220, 52},
-                     "從頭開始", Color{180, 83, 9, 245}, GOLD, WHITE, 21)) { // 不寫「重新開始」：字型子集沒有「重」「新」
+                     "重新開始", Color{180, 83, 9, 245}, GOLD, WHITE, 21)) {
             outRestart = true;
         }
         if (uiButton(assets.uiFont(), Rectangle{panel.x + 554, panel.y + panel.height - 76, 220, 52},
@@ -501,7 +501,7 @@ int main() {
         );
         if (cjkImFont) io.FontDefault = cjkImFont;
     } else {
-        spdlog::error("CJK font load failed! Check assets/fonts/NotoSansTC-Bold.otf");
+        spdlog::error("CJK font load failed! Check assets/fonts/NotoSansTC-Bold.ttf");
     }
 
     gta::audio::AudioManager audio;

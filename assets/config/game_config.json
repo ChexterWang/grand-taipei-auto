@@ -19,7 +19,7 @@
       "lanes": 4
     },
     "font": {
-      "primary_ttf": "assets/fonts/NotoSansTC-Bold.otf",
+      "primary_ttf": "assets/fonts/NotoSansTC-Bold.ttf",
       "base_size": 32
     }
   },
