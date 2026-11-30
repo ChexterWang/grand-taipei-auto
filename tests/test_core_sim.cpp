@@ -228,6 +228,81 @@ void testTutorialClearBanner() {
     CHECK(tut.step == gta::sim::TutorialStep::LaneSwitch);
 }
 
+// C5：教學中 HUD 元件隨步驟逐一出現；正式關卡全部顯示
+int countVisible(const gta::sim::HudVisibility& v) {
+    return int(v.statusPanel) + int(v.gps) + int(v.pursuitRadar) + int(v.speedometer) + int(v.scorePanel);
+}
+
+void testTutorialHudVisibility() {
+    using gta::sim::TutorialStep;
+
+    // 教學未啟用：五項全部可見，沒有任何「新出現」
+    gta::sim::TutorialState off{};
+    CHECK(countVisible(gta::sim::hudVisibilityFor(off)) == 5);
+    CHECK(countVisible(gta::sim::hudNewlyUnlocked(off)) == 0);
+
+    gta::sim::TutorialState tut{};
+    gta::sim::resetTutorial(tut);
+
+    // 1/4 加速與換道：只有速度表與分數
+    auto v = gta::sim::hudVisibilityFor(tut);
+    CHECK(v.speedometer);
+    CHECK(v.scorePanel);
+    CHECK(!v.gps);
+    CHECK(!v.statusPanel);
+    CHECK(!v.pursuitRadar);
+    CHECK(countVisible(gta::sim::hudNewlyUnlocked(tut)) == 2);
+
+    // 2/4 飄移：+ GPS
+    CHECK(gta::sim::notifyTutorialSteer(tut, -1.0f) == false);
+    CHECK(gta::sim::notifyTutorialSteer(tut, 1.0f));
+    v = gta::sim::hudVisibilityFor(tut);
+    CHECK(v.gps);
+    CHECK(!v.statusPanel);
+    CHECK(countVisible(v) == 3);
+    auto fresh = gta::sim::hudNewlyUnlocked(tut);
+    CHECK(fresh.gps);
+    CHECK(countVisible(fresh) == 1);
+
+    // 3/4 大聲公：+ 狀態欄、追捕雷達
+    CHECK(gta::sim::notifyTutorialDriftBoost(tut));
+    v = gta::sim::hudVisibilityFor(tut);
+    CHECK(countVisible(v) == 5);
+    fresh = gta::sim::hudNewlyUnlocked(tut);
+    CHECK(fresh.statusPanel);
+    CHECK(fresh.pursuitRadar);
+    CHECK(countVisible(fresh) == 2);
+
+    // 4/4 紅燈與自由練習：不再新增
+    CHECK(gta::sim::notifyTutorialMegaphoneHitPolice(tut));
+    CHECK(countVisible(gta::sim::hudNewlyUnlocked(tut)) == 0);
+    CHECK(gta::sim::notifyTutorialRedLightYield(tut));
+    CHECK(tut.step == TutorialStep::FreePractice);
+    CHECK(countVisible(gta::sim::hudVisibilityFor(tut)) == 5);
+    CHECK(countVisible(gta::sim::hudNewlyUnlocked(tut)) == 0);
+
+    // 每個元件在整段教學中恰好「新出現」一次（逐步累加 = 5 項、沒有重複）
+    int total = 0;
+    for (auto s : {TutorialStep::LaneSwitch, TutorialStep::DriftBoost, TutorialStep::MegaphonePursuit,
+                   TutorialStep::RedLightYield, TutorialStep::FreePractice}) {
+        gta::sim::TutorialState t{};
+        gta::sim::resetTutorial(t);
+        t.step = s;
+        total += countVisible(gta::sim::hudNewlyUnlocked(t));
+    }
+    CHECK(total == 5);
+
+    // 重新開始教學會回到第 1 步的可見狀態
+    gta::sim::resetTutorial(tut);
+    CHECK(countVisible(gta::sim::hudVisibilityFor(tut)) == 2);
+
+    // 解鎖說明只在有新元件的步驟出現
+    CHECK(!gta::sim::getHudUnlockNote(TutorialStep::DriftBoost).empty());
+    CHECK(!gta::sim::getHudUnlockNote(TutorialStep::MegaphonePursuit).empty());
+    CHECK(gta::sim::getHudUnlockNote(TutorialStep::LaneSwitch).empty());
+    CHECK(gta::sim::getHudUnlockNote(TutorialStep::RedLightYield).empty());
+}
+
 bool nearf(float a, float b, float eps = 1e-3f) { return std::fabs(a - b) <= eps; }
 
 void testBackgroundLayoutFromRoadGeometry() {
@@ -340,6 +415,7 @@ TEST_CASE("Dual-mode scoring, shield/HP & 4 RunOutcomes") { testDualModeScoringA
 TEST_CASE("C1 Track boundary continuity & OutRun per-strip LUT") { testC1TrackContinuityAndOutRunLUT(); }
 TEST_CASE("4-Step Interactive Tutorial progression") { testFourStepInteractiveTutorial(); }
 TEST_CASE("Tutorial step-clear banner countdown (C4)") { testTutorialClearBanner(); }
+TEST_CASE("Tutorial HUD elements unlock step by step (C5)") { testTutorialHudVisibility(); }
 TEST_CASE("BackgroundLayout derives its rects from RoadGeometry") { testBackgroundLayoutFromRoadGeometry(); }
 TEST_CASE("Card thumb rect matches real stage cards (250x140)") { testCardThumbRect(); }
 TEST_CASE("skyWindow keeps aspect, wraps source X, degrades for narrow textures") { testSkyWindow(); }
@@ -359,12 +435,13 @@ int main() {
     testC1TrackContinuityAndOutRunLUT();
     testFourStepInteractiveTutorial();
     testTutorialClearBanner();
+    testTutorialHudVisibility();
     testBackgroundLayoutFromRoadGeometry();
     testCardThumbRect();
     testSkyWindow();
     testRoadStripGeometry();
     testBackgroundConfigParse();
-    std::cout << "[PASS] All 17 M4 pure-C++17 headless unit tests succeeded!\n";
+    std::cout << "[PASS] All 18 M4 pure-C++17 headless unit tests succeeded!\n";
     return 0;
 }
 #endif

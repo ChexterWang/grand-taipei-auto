@@ -244,6 +244,12 @@ void drawOutRunRoadLUT(
     }
 }
 
+/// GPS 小地圖的範圍；繪製與教學解鎖提示外框共用，避免兩處各寫一份數字。
+Rectangle gpsRect(float viewportW) {
+    const float w = 290.0f;
+    return Rectangle{viewportW * 0.5f - w * 0.5f, 14.0f, w, 96.0f};
+}
+
 void drawTopGpsMinimap(
     const gta::assets::AssetManager& assets,
     const entt::registry& registry,
@@ -253,10 +259,11 @@ void drawTopGpsMinimap(
     bool isTutorial,
     float viewportW
 ) {
-    const float gpsW = 290.0f;
-    const float gpsH = 96.0f;
-    const float gpsX = viewportW * 0.5f - gpsW * 0.5f;
-    const float gpsY = 14.0f;
+    const Rectangle gpsR = gpsRect(viewportW);
+    const float gpsW = gpsR.width;
+    const float gpsH = gpsR.height;
+    const float gpsX = gpsR.x;
+    const float gpsY = gpsR.y;
 
     DrawRectangle(static_cast<int>(gpsX), static_cast<int>(gpsY), static_cast<int>(gpsW), static_cast<int>(gpsH), Color{15, 23, 42, 228});
     DrawRectangleLines(static_cast<int>(gpsX), static_cast<int>(gpsY), static_cast<int>(gpsW), static_cast<int>(gpsH),
@@ -1446,29 +1453,51 @@ int main() {
                 DrawRectangleLinesEx(Rectangle{0, 0, W, H}, 10.0f, sirenGlow);
             }
 
-            // HUD Top-Left
-            DrawRectangle(16, 14, 368, 122, Color{15, 23, 42, 225});
-            DrawRectangleLines(16, 14, 368, 122, Color{74, 222, 128, 255});
-            DrawTextEx(assets.uiFont(),
-                       tutorial.active ? "教學練習模式（無傷不扣血）"
-                                       : TextFormat("耐久度 HP：%d / %d ｜ 乖乖護盾：%d", runStats.hp, runStats.maxHp, runStats.shield),
-                       Vector2{28, 22}, 20, 1, WHITE);
-            DrawTextEx(assets.uiFont(),
-                       TextFormat("大聲公 [Space] x%d ｜ [H] 說明 ｜ [M] %s", runStats.megaphoneCount, audio.isMuted() ? "靜" : "音"),
-                       Vector2{28, 54}, 19, 1, GOLD);
-            DrawTextEx(assets.uiFont(),
-                       TextFormat("模式：%s ｜ ID：%s", runStats.mode == gta::sim::GameMode::Villain ? "惡棍三寶" : "正常防禦", playerIdBuf),
-                       Vector2{28, 88}, 18, 1, runStats.mode == gta::sim::GameMode::Villain ? Color{251, 113, 133, 255} : Color{52, 211, 153, 255});
+            // C5：教學中依步驟逐一顯示 HUD 元件，正式關卡全部顯示。
+            // 新出現的元件在前 1.5 秒畫一圈金色脈動外框，讓玩家知道是新來的。
+            // （左下角的 [Esc] 暫停提示、教學橫幅與 toast 不受這裡管轄，永遠顯示）
+            const auto hud    = gta::sim::hudVisibilityFor(tutorial);
+            const auto hudNew = gta::sim::hudNewlyUnlocked(tutorial);
+            const bool showUnlockGlow = tutorial.active && tutorial.stepTimer < 1.5f;
+            auto unlockGlow = [&](bool isNew, Rectangle r) {
+                if (!(showUnlockGlow && isNew)) return;
+                const float pulse = 0.5f + 0.5f * std::sin(static_cast<float>(GetTime()) * 9.0f);
+                DrawRectangleLinesEx(Rectangle{r.x - 4, r.y - 4, r.width + 8, r.height + 8}, 4.0f,
+                                     Fade(GOLD, 0.35f + 0.65f * pulse));
+            };
 
-            drawTopGpsMinimap(assets, registry, car, pursuit, stage, tutorial.active, W);
-            drawPursuitRadarAndMirror(assets, pursuit, W);
+            // HUD Top-Left
+            if (hud.statusPanel) {
+                DrawRectangle(16, 14, 368, 122, Color{15, 23, 42, 225});
+                DrawRectangleLines(16, 14, 368, 122, Color{74, 222, 128, 255});
+                DrawTextEx(assets.uiFont(),
+                           tutorial.active ? "教學練習模式（無傷不扣血）"
+                                           : TextFormat("耐久度 HP：%d / %d ｜ 乖乖護盾：%d", runStats.hp, runStats.maxHp, runStats.shield),
+                           Vector2{28, 22}, 20, 1, WHITE);
+                DrawTextEx(assets.uiFont(),
+                           TextFormat("大聲公 [Space] x%d ｜ [H] 說明 ｜ [M] %s", runStats.megaphoneCount, audio.isMuted() ? "靜" : "音"),
+                           Vector2{28, 54}, 19, 1, GOLD);
+                DrawTextEx(assets.uiFont(),
+                           TextFormat("模式：%s ｜ ID：%s", runStats.mode == gta::sim::GameMode::Villain ? "惡棍三寶" : "正常防禦", playerIdBuf),
+                           Vector2{28, 88}, 18, 1, runStats.mode == gta::sim::GameMode::Villain ? Color{251, 113, 133, 255} : Color{52, 211, 153, 255});
+                unlockGlow(hudNew.statusPanel, Rectangle{16, 14, 368, 122});
+            }
+
+            if (hud.gps) {
+                drawTopGpsMinimap(assets, registry, car, pursuit, stage, tutorial.active, W);
+                unlockGlow(hudNew.gps, gpsRect(W));
+            }
+            if (hud.pursuitRadar) drawPursuitRadarAndMirror(assets, pursuit, W);
 
             // HUD Top-Right
-            DrawRectangle(static_cast<int>(W - 310), 14, 294, 92, Color{15, 23, 42, 225});
-            DrawRectangleLines(static_cast<int>(W - 310), 14, 294, 92, GOLD);
-            DrawTextEx(assets.uiFont(), TextFormat("SCORE: %d", runStats.score), Vector2{W - 294, 24}, 26, 1, GOLD);
-            DrawTextEx(assets.uiFont(), TextFormat("罰單：%d 張 ($%d)", runStats.tickets, runStats.finesNtd),
-                       Vector2{W - 294, 62}, 19, 1, Color{251, 113, 133, 255});
+            if (hud.scorePanel) {
+                DrawRectangle(static_cast<int>(W - 310), 14, 294, 92, Color{15, 23, 42, 225});
+                DrawRectangleLines(static_cast<int>(W - 310), 14, 294, 92, GOLD);
+                DrawTextEx(assets.uiFont(), TextFormat("SCORE: %d", runStats.score), Vector2{W - 294, 24}, 26, 1, GOLD);
+                DrawTextEx(assets.uiFont(), TextFormat("罰單：%d 張 ($%d)", runStats.tickets, runStats.finesNtd),
+                           Vector2{W - 294, 62}, 19, 1, Color{251, 113, 133, 255});
+                unlockGlow(hudNew.scorePanel, Rectangle{W - 310, 14, 294, 92});
+            }
 
             // Contextual Action Prompts (above car!)
             // 教學模式由教學橫幅負責說明，這裡不再重複同一句提示
@@ -1498,8 +1527,13 @@ int main() {
                     // 剛完成一步：只顯示「完成」，等倒數結束才換成下一步說明
                     DrawRectangleRounded(Rectangle{16, 150, 480, 108}, 0.1f, 6, Color{20, 83, 45, 240});
                     DrawRectangleRoundedLinesEx(Rectangle{16, 150, 480, 108}, 0.1f, 6, 2.5f, Color{134, 239, 172, 255});
+                    // 這一步若有新 HUD 元件出現，第二行用一句話介紹它（此時 tutorial.step 已是剛進入的那一步）
+                    const std::string unlockNote = gta::sim::getHudUnlockNote(tutorial.step);
                     DrawTextEx(assets.uiFont(), gta::sim::getTutorialClearedLabel(tutorial.clearedStep).c_str(),
-                               Vector2{28, 182}, 30, 1, Color{134, 239, 172, 255});
+                               Vector2{28, unlockNote.empty() ? 182.0f : 166.0f}, 30, 1, Color{134, 239, 172, 255});
+                    if (!unlockNote.empty()) {
+                        DrawTextEx(assets.uiFont(), unlockNote.c_str(), Vector2{28, 214}, 19, 1, Color{254, 240, 138, 255});
+                    }
                 } else {
                     const auto tp = gta::sim::getTutorialPrompt(tutorial);
                     DrawRectangleRounded(Rectangle{16, 150, 480, 108}, 0.1f, 6, Color{6, 78, 59, 235});
@@ -1521,13 +1555,16 @@ int main() {
             const float spX = W - 196.0f;
             const float spY = H - 148.0f;
             const bool overspeed = (car.speedKmh > stage.speedLimitKmh);
-            DrawRectangle(static_cast<int>(spX), static_cast<int>(spY), 180, 132, Color{15, 23, 42, 228});
-            DrawRectangleLinesEx(Rectangle{spX, spY, 180, 132}, 3.0f, overspeed ? RED : SKYBLUE);
-            DrawTextEx(assets.uiFont(), TextFormat("%.0f km/h", car.speedKmh),
-                       Vector2{spX + 24.0f, spY + 26.0f}, 34, 1, overspeed ? Color{248, 113, 113, 255} : Color{74, 222, 128, 255});
-            DrawTextEx(assets.uiFont(),
-                       stage.speedLimitKmh >= 900.0f ? "速限：無限制" : TextFormat("速限：%.0f km/h", stage.speedLimitKmh),
-                       Vector2{spX + 22.0f, spY + 88.0f}, 19, 1, GOLD);
+            if (hud.speedometer) {
+                DrawRectangle(static_cast<int>(spX), static_cast<int>(spY), 180, 132, Color{15, 23, 42, 228});
+                DrawRectangleLinesEx(Rectangle{spX, spY, 180, 132}, 3.0f, overspeed ? RED : SKYBLUE);
+                DrawTextEx(assets.uiFont(), TextFormat("%.0f km/h", car.speedKmh),
+                           Vector2{spX + 24.0f, spY + 26.0f}, 34, 1, overspeed ? Color{248, 113, 113, 255} : Color{74, 222, 128, 255});
+                DrawTextEx(assets.uiFont(),
+                           stage.speedLimitKmh >= 900.0f ? "速限：無限制" : TextFormat("速限：%.0f km/h", stage.speedLimitKmh),
+                           Vector2{spX + 22.0f, spY + 88.0f}, 19, 1, GOLD);
+                unlockGlow(hudNew.speedometer, Rectangle{spX, spY, 180, 132});
+            }
 
             if (toastTtl > 0.0f && scene == AppScene::Playing) {
                 DrawRectangle(16, 654, 560, 44, Color{15, 23, 42, 232});

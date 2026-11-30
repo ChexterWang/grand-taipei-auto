@@ -92,10 +92,66 @@ inline bool notifyTutorialRedLightYield(TutorialState& t) {
     return true;
 }
 
+/// 畫面上五組可被教學隱藏的 HUD 元件（教學橫幅、toast、車輛與道路、[Esc] 暫停提示永遠顯示，不在此列）。
+/// 預設全部為 true，也就是正式關卡的樣子。
+struct HudVisibility {
+    bool statusPanel  = true; // 左上：HP、護盾、大聲公數量、模式與 ID
+    bool gps          = true; // 上方：4 線道 GPS 小地圖
+    bool pursuitRadar = true; // 追捕雷達與後視鏡（本來就只在校警出現時才畫）
+    bool speedometer  = true; // 右下：速度表
+    bool scorePanel   = true; // 右上：分數與罰單
+};
+
+/// 教學第 step 步「累計」可見的元件。步驟順序即 enum 順序：
+/// 1/4 加速與換道 → 速度表、分數；2/4 飄移 → +GPS；3/4 大聲公 → +狀態欄、追捕雷達；之後不再新增。
+inline HudVisibility hudVisibilityForStep(TutorialStep step) {
+    const int s = static_cast<int>(step);
+    HudVisibility v{};
+    v.speedometer  = true;
+    v.scorePanel   = true;
+    v.gps          = (s >= static_cast<int>(TutorialStep::DriftBoost));
+    v.statusPanel  = (s >= static_cast<int>(TutorialStep::MegaphonePursuit));
+    v.pursuitRadar = (s >= static_cast<int>(TutorialStep::MegaphonePursuit));
+    return v;
+}
+
+/// 教學未啟用（正式關卡）時五項全部可見。
+inline HudVisibility hudVisibilityFor(const TutorialState& t) {
+    if (!t.active) return HudVisibility{};
+    return hudVisibilityForStep(t.step);
+}
+
+/// 「本步驟剛出現、上一步還看不到」的元件，用來畫提示外框。第一步開場時，第一步的元件都算新出現。
+inline HudVisibility hudNewlyUnlocked(const TutorialState& t) {
+    const HudVisibility none{false, false, false, false, false};
+    if (!t.active) return none;
+    const HudVisibility now = hudVisibilityForStep(t.step);
+    if (t.step == TutorialStep::LaneSwitch) return now;
+    const HudVisibility prev = hudVisibilityForStep(
+        static_cast<TutorialStep>(static_cast<int>(t.step) - 1));
+    return HudVisibility{
+        now.statusPanel  && !prev.statusPanel,
+        now.gps          && !prev.gps,
+        now.pursuitRadar && !prev.pursuitRadar,
+        now.speedometer  && !prev.speedometer,
+        now.scorePanel   && !prev.scorePanel,
+    };
+}
+
+/// 進入某一步時，有新元件出現就回傳一句短說明（顯示在「完成」橫幅的第二行）；沒有就回傳空字串。
+/// 第一步沒有「上一步完成」橫幅，它的元件介紹直接寫在第一步的說明文字裡。
+inline std::string getHudUnlockNote(TutorialStep entered) {
+    switch (entered) {
+        case TutorialStep::DriftBoost:       return "出現：上方 GPS 小地圖";
+        case TutorialStep::MegaphonePursuit: return "出現：左上耐久度與護盾、追捕距離條";
+        default:                             return "";
+    }
+}
+
 inline TutorialPrompt getTutorialPrompt(const TutorialState& t) {
     switch (t.step) {
         case TutorialStep::LaneSwitch:
-            return {"教學 1/4", "平滑 4 線道換道", "請分別按 [A] 向左與 [D] 向右切換車道（可按住 [W] 加速）"};
+            return {"教學 1/4", "加速與換道", "按住 [W] 加速（右下是車速），再用 [A] [D] 換道。右上是分數"};
         case TutorialStep::DriftBoost:
             return {"教學 2/4", "三段火花飄移加速", "按住 [Shift] + [A/D] 集出藍／橘／粉紅火花後放開，觸發渦輪加速！"};
         case TutorialStep::MegaphonePursuit:
