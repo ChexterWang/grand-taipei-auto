@@ -22,7 +22,10 @@ FetchContent_Declare(entt GIT_REPOSITORY https://github.com/skypjack/entt.git GI
 set(SPDLOG_BUILD_EXAMPLE OFF CACHE BOOL "" FORCE)
 FetchContent_Declare(spdlog GIT_REPOSITORY https://github.com/gabime/spdlog.git GIT_TAG v1.15.0 GIT_SHALLOW TRUE)
 
-FetchContent_Declare(imgui GIT_REPOSITORY https://github.com/ocornut/imgui.git GIT_TAG master GIT_SHALLOW TRUE)
+# Dear ImGui 釘死正式版 tag，不要用 master：master 是移動靶，1.92+ 新增的
+# AddFontDefault() bitmap/vector 啟發式一致性檢查曾使 Debug 版在第 2 幀斷言中止。
+# 升級請改此 tag 並重跑 ctest + 啟動遊戲驗證（rlImGui main 需 ImGui 1.92+）。
+FetchContent_Declare(imgui GIT_REPOSITORY https://github.com/ocornut/imgui.git GIT_TAG v1.93.1 GIT_SHALLOW TRUE)
 FetchContent_Declare(rlimgui GIT_REPOSITORY https://github.com/raylib-extras/rlImGui.git GIT_TAG main GIT_SHALLOW TRUE)
 
 option(GTA_BUILD_TESTS "Build headless C++ simulation unit tests" ON)

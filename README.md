@@ -1,6 +1,6 @@
 # Grand Taipei Auto（台大交通大亂鬥）— M4 完整體驗與教學模式版（純 C++17）
 
-本版本完成 **M4 完整體驗升級**，並已固化所有 macOS (AppleClang 21 / CMake 4.x / Dear ImGui 1.92+) 與 Windows 跨平台相容修正。
+本版本完成 **M4 完整體驗升級**，並已固化所有 macOS (AppleClang 21 / CMake 4.x)、Linux (GCC 14 / raylib 5.5) 與 Windows (MSVC) 跨平台相容修正；Dear ImGui 已釘死 **v1.93.1**。
 
 ## 1. M4 核心新增與體驗升級
 - **清楚的 4 種結局與 1.4 秒定格演出（`RunOutcome`）**：
@@ -22,8 +22,26 @@ cmake --preset debug && cmake --build --preset debug && ctest --preset debug
 
 **Windows 注意事項**
 - 請從**專案根目錄**啟動執行檔（程式以相對路徑 `assets/...` 讀檔）。
-- 相依套件的 Dear ImGui 以 `master` 抓取；若 Debug 版啟動後被 ImGui 斷言中止
-  （`AddFontDefault() font selection heuristic parameters changed ...`），改建 Release 版：
-  `cmake --build --preset debug --config Release`，再執行 `build\debug\Release\GrandTaipeiAuto.exe`。
 - 驗證畫面可用 `tools/capture_game.ps1` 啟動遊戲並依步驟腳本截圖；佔位背景圖由
   `tools/gen_placeholder_backgrounds.ps1` 產生。
+
+**Linux 相依套件**（Debian 13 / GCC 14 實測可過，X11 + OpenGL 3.3 後端）
+```bash
+sudo apt install --no-install-recommends \
+  cmake pkg-config ninja-build build-essential \
+  libgl1-mesa-dev libglu1-mesa-dev libegl-dev \
+  libx11-dev libxext-dev libxrandr-dev libxinerama-dev \
+  libxcursor-dev libxi-dev libxfixes-dev \
+  libdrm-dev libasound2-dev libpulse-dev
+```
+
+**Dear ImGui 版本（重要，請勿改回 `master`）**
+- Dear ImGui 以 `GIT_TAG v1.93.1` 釘死；`master` 是移動靶，升級請改 tag 後重跑 `ctest` 並實際啟動遊戲驗證。
+- 1.92+ 新增的 `AddFontDefault()` bitmap/vector 啟發式會在**第 2 幀**重算並與載入時的判定比對。
+  本專案隨後把 `io.FontDefault` 換成 18px 的 CJK 字型，使 `style.FontSizeBase` 由預設 13px 變成 18px
+  （判定門檻為 15px），判定翻轉即觸發
+  `AddFontDefault() font selection heuristic parameters changed ...` 斷言中止。
+  此問題與編譯器／作業系統無關，macOS、Windows、Linux 皆會發生。
+- 現行解法：`rlImGuiSetLoadFontsCallback()` 安裝 `loadImGuiDefaultFont()`，
+  在其中明確呼叫 `AddFontDefaultVector()` 跳過啟發式（`imgui.h` 官方建議用法）。
+- 舊版 README 建議的「改建 Release 版」只是把 `IM_ASSERT` 關掉、掩蓋問題而已，已不需要該繞道步驟。
