@@ -501,3 +501,5 @@ plan §2.5 要求每一項都和 mock 的同一狀態並排比對座標與字級
 - `VERIFIED`（實機，`build/verify/v2/merge/`）：選關畫面四張 thumb 是新的色帶加遠景場景；四關進關後天空色帶與遠景剪影出現，並與本分支的 HUD（狀態面板、進度條、雷達、log、`[Esc]`）同時顯示、沒有互相壓到。順帶看到關卡四的硬撞列「撞上併排違停貨車（突開車門）」加綠色「護盾 -1」，長名稱沒有溢出。
 - `UNVERIFIED`：遠景視差捲動（按住 W 時遠景是否隨前進平移）。靜態截圖看不出。確認方法：進關按住 W 數秒，看遠景剪影是否緩慢橫移。
 - 提醒：對方的 `tools/gen_sky_bands.py`、`gen_skyline.py` 會整份重寫 `assets/config/game_config.json`，合併後不要隨手重跑。
+
+**進 main**：使用者 2026-12-01 看過整合後的畫面（「看起來還行，可直接進 main」），`main` 以 fast-forward 從 `0cf0cc8` 前進到 `823a3fa`（沒有新的合併 commit），沒有 push（此 repo 沒有 remote）。demo 之後需要修改的地方，由使用者指示另開分支處理。`feat/feedback-stage1`、`integrate/stage1-mistria`、`art/mistria-style`、`mistria-main` 這四個分支都保留，沒有刪。同日已依使用者指示刪除 bundle 傳輸檔（本機收檔資料夾已刪，對方那台已請對方刪除）。
