@@ -14,12 +14,15 @@ struct CarInput {
     bool drift  = false;
 };
 
+/// 每局起步車速（km/h）。教學第 1 步的目標車速由它推算（見 TutorialSystem.hpp），所以抽成共用常數。
+inline constexpr float kPlayerStartSpeedKmh = 42.0f;
+
 struct CarState {
     float laneX        = 0.5f;   // [-1.65, +1.65]
     float targetLaneX  = 0.5f;
     float lateralVx    = 0.0f;
     float bodyRollDeg  = 0.0f;
-    float speedKmh     = 42.0f;
+    float speedKmh     = kPlayerStartSpeedKmh;
     float distanceM    = 0.0f;
     float driftTimer   = 0.0f;
     DriftTier driftTier = DriftTier::None;
@@ -34,6 +37,15 @@ struct CarState {
     int grazeCount     = 0;
     bool braking       = false;
 };
+
+/// 放開飄移的瞬間：依集到的階層立刻加的車速（km/h），以及校警被逼退的距離（m）。
+/// 事件 log 與飄移條的效果字都要顯示這兩個數字，所以集中在這裡，不寫死在字串裡。
+inline constexpr float driftReleaseSpeedBonusKmh(DriftTier t) {
+    return t == DriftTier::Pink ? 28.0f : (t == DriftTier::Orange ? 18.0f : (t == DriftTier::Blue ? 12.0f : 0.0f));
+}
+inline constexpr float driftReleasePushBackM(DriftTier t) {
+    return t == DriftTier::Pink ? 14.0f : (t == DriftTier::Orange ? 9.5f : (t == DriftTier::Blue ? 6.0f : 0.0f));
+}
 
 struct CarStepResult {
     DriftTier releasedBoost = DriftTier::None;
@@ -95,15 +107,15 @@ inline CarStepResult stepCarPhysics(
             if (car.driftTier == DriftTier::Pink) {
                 car.boostTimer = 1.6f;
                 car.boostPower = cfg.drift.tier3BoostKmh;
-                car.speedKmh += 28.0f;
+                car.speedKmh += driftReleaseSpeedBonusKmh(DriftTier::Pink);
             } else if (car.driftTier == DriftTier::Orange) {
                 car.boostTimer = 1.1f;
                 car.boostPower = cfg.drift.tier2BoostKmh;
-                car.speedKmh += 18.0f;
+                car.speedKmh += driftReleaseSpeedBonusKmh(DriftTier::Orange);
             } else if (car.driftTier == DriftTier::Blue) {
                 car.boostTimer = 0.7f;
                 car.boostPower = cfg.drift.tier1BoostKmh;
-                car.speedKmh += 12.0f;
+                car.speedKmh += driftReleaseSpeedBonusKmh(DriftTier::Blue);
             }
         }
         car.driftTimer = 0.0f;

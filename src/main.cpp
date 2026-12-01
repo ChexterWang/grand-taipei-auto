@@ -26,6 +26,10 @@
 #include "render/SpriteRenderer.hpp"
 #include "sim/CarPhysics.hpp"
 #include "sim/CollisionSystem.hpp"
+#include "sim/DriftBar.hpp"
+#include "sim/EventLog.hpp"
+#include "sim/GpsLayout.hpp"
+#include "sim/HpBarAnim.hpp"
 #include "sim/MovementAI.hpp"
 #include "sim/Projection.hpp"
 #include "sim/PursuitSystem.hpp"
@@ -245,114 +249,165 @@ void drawOutRunRoadLUT(
     }
 }
 
-/// GPS 小地圖的範圍；繪製與教學解鎖提示外框共用，避免兩處各寫一份數字。
-Rectangle gpsRect(float viewportW) {
-    const float w = 290.0f;
-    return Rectangle{viewportW * 0.5f - w * 0.5f, 14.0f, w, 96.0f};
+/// V2-5：GPS 拆成兩塊。進度條在中上 (W/2 - 200, 14) 400×44；4 線道雷達在右欄 (W - 196, 118) 180×434，
+/// 夾在分數面板與車速表之間。繪製與教學解鎖提示外框共用這兩個矩形，避免兩處各寫一份數字。
+Rectangle gpsProgressRect(float viewportW) {
+    return Rectangle{viewportW * 0.5f - gta::sim::kGpsBarW * 0.5f, 14.0f, gta::sim::kGpsBarW, gta::sim::kGpsBarH};
 }
 
-void drawTopGpsMinimap(
+Rectangle gpsRadarRect(float viewportW) {
+    return Rectangle{viewportW - 196.0f, 118.0f, gta::sim::kGpsRadarW, gta::sim::kGpsRadarH};
+}
+
+/// 兩塊 GPS 面板共用的底色與邊框：平常粉紅邊，有校警追捕時紅邊。
+void drawGpsFrame(const Rectangle& r, bool pursuitActive) {
+    DrawRectangleRec(r, Color{15, 23, 42, 228});
+    DrawRectangleLinesEx(r, 1.0f, pursuitActive ? Color{239, 68, 68, 255} : Color{236, 72, 153, 255});
+}
+
+/// 中上進度條：第一行「已跑 / 目標 m」，下方軌道由「起」到終點旗；藍點是車、粉色是已跑部分，
+/// 藍點右方的白色細線標出前方 56 m 的範圍，範圍內的障礙在軌道下方畫小色點（硬障礙紅、軟障礙橘、道具金）。
+/// 障礙是依時間在前方約 60 m 才生成，不是整關預先排好，所以只看得到前方 56 m 那一小段。教學沒有終點距離，不畫這塊。
+void drawGpsProgressBar(
     const gta::assets::AssetManager& assets,
     const entt::registry& registry,
     const gta::sim::CarState& car,
     const gta::sim::PursuitState& pursuit,
     const gta::config::StageDef& stage,
-    bool isTutorial,
     float viewportW
 ) {
-    const Rectangle gpsR = gpsRect(viewportW);
-    const float gpsW = gpsR.width;
-    const float gpsH = gpsR.height;
-    const float gpsX = gpsR.x;
-    const float gpsY = gpsR.y;
+    using namespace gta::sim;
+    const Rectangle r = gpsProgressRect(viewportW);
+    drawGpsFrame(r, pursuit.active);
 
-    DrawRectangle(static_cast<int>(gpsX), static_cast<int>(gpsY), static_cast<int>(gpsW), static_cast<int>(gpsH), Color{15, 23, 42, 228});
-    DrawRectangleLines(static_cast<int>(gpsX), static_cast<int>(gpsY), static_cast<int>(gpsW), static_cast<int>(gpsH),
-                       pursuit.active ? RED : Color{244, 114, 182, 255});
+    const Font& font = assets.uiFont();
+    const char* label = TextFormat("%.0f / %.0f m", car.distanceM, stage.targetDistanceM);
+    const Vector2 lsz = MeasureTextEx(font, label, 16, 1);
+    DrawTextEx(font, label, Vector2{r.x + (r.width - lsz.x) * 0.5f, r.y + 2.0f}, 16, 1, Color{226, 232, 240, 255});
 
-    DrawTextEx(assets.uiFont(),
-               isTutorial ? "4 線道 GPS（教學練習場）"
-                          : TextFormat("4 線道 GPS (%.0f / %.0f m)", car.distanceM, stage.targetDistanceM),
-               Vector2{gpsX + 34.0f, gpsY + 4.0f}, 16, 1, Color{203, 213, 225, 255});
+    const float prog = gpsProgress(car.distanceM, stage.targetDistanceM);
+    const float xc   = r.x + gpsTrackCarX(prog);
+    const float ly   = r.y + kGpsTrackY;
+    DrawRectangleRec(Rectangle{r.x + kGpsTrackX0, ly - 3.0f, kGpsTrackLen, 6.0f}, Color{51, 65, 85, 255});
+    DrawRectangleRec(Rectangle{r.x + kGpsTrackX0, ly - 3.0f, prog * kGpsTrackLen, 6.0f}, Color{244, 114, 182, 255});
+    DrawRectangleRec(Rectangle{xc, ly - 8.0f, gpsLookAheadLenPx(prog, stage.targetDistanceM), 2.0f}, Fade(WHITE, 0.55f));
 
-    for (int l = 1; l < 4; ++l) {
-        const float lx = gpsX + static_cast<float>(l) * (gpsW * 0.25f);
-        DrawLine(static_cast<int>(lx), static_cast<int>(gpsY + 24), static_cast<int>(lx), static_cast<int>(gpsY + gpsH - 6), Color{148, 163, 184, 80});
-    }
-
+    auto tick = [&](float zRel, Color c) {
+        if (zRel <= 0.0f || zRel >= kGpsLookAheadM) return;
+        const float x = r.x + gpsObstacleTickX(prog, zRel, stage.targetDistanceM);
+        DrawRectangleRec(Rectangle{x - 1.0f, ly + 6.0f, 3.0f, 7.0f}, c);
+    };
     for (auto e : registry.view<const TransformRoad, const ObstacleComp>()) {
-        const auto& tr = registry.get<const TransformRoad>(e);
-        const auto& ob = registry.get<const ObstacleComp>(e);
-        if (tr.zRel > 0.0f && tr.zRel < 56.0f) {
-            const float mx = gpsX + ((tr.laneX + 2.0f) / 4.0f) * gpsW;
-            const float my = gpsY + gpsH - 12.0f - (tr.zRel / 56.0f) * (gpsH - 36.0f);
-            DrawCircle(static_cast<int>(mx), static_cast<int>(my), ob.isHard ? 5.0f : 3.5f, ob.isHard ? RED : ORANGE);
-        }
+        tick(registry.get<const TransformRoad>(e).zRel, registry.get<const ObstacleComp>(e).isHard ? Color{239, 68, 68, 255} : Color{255, 161, 0, 255});
     }
     for (auto e : registry.view<const TransformRoad, const PowerupComp>()) {
-        const auto& tr = registry.get<const TransformRoad>(e);
-        if (tr.zRel > 0.0f && tr.zRel < 56.0f) {
-            const float mx = gpsX + ((tr.laneX + 2.0f) / 4.0f) * gpsW;
-            const float my = gpsY + gpsH - 12.0f - (tr.zRel / 56.0f) * (gpsH - 36.0f);
-            DrawCircle(static_cast<int>(mx), static_cast<int>(my), 4.5f, GOLD);
-        }
+        tick(registry.get<const TransformRoad>(e).zRel, Color{255, 203, 0, 255});
     }
 
-    const float px = gpsX + ((car.laneX + 2.0f) / 4.0f) * gpsW;
-    DrawCircle(static_cast<int>(px), static_cast<int>(gpsY + gpsH - 12.0f), 5.5f, SKYBLUE);
-
-    if (pursuit.active) {
-        const float polX = gpsX + ((pursuit.policeLaneX + 2.0f) / 4.0f) * gpsW;
-        const Color siren = (static_cast<int>(pursuit.sirenPhase) % 2 == 0) ? RED : BLUE;
-        DrawCircle(static_cast<int>(polX), static_cast<int>(gpsY + gpsH - 4.0f), 5.0f, siren);
-    }
+    DrawCircleV(Vector2{xc, ly}, 6.0f, Color{102, 191, 255, 255});
+    DrawRectangleRec(Rectangle{r.x + kGpsTrackX1 + 4.0f, ly - 7.0f, 8.0f, 14.0f}, Color{255, 203, 0, 255});   // 終點旗
+    DrawTextEx(font, "起", Vector2{r.x + 8.0f, r.y + 20.0f}, 14, 1, Color{226, 232, 240, 255});
+    DrawTextEx(font, "終", Vector2{r.x + 382.0f, r.y + 20.0f}, 14, 1, Color{226, 232, 240, 255});
 }
 
-/// Top Pursuit Radar Bar + Rearview Mirror HUD so the player clearly sees how close the police are!
-void drawPursuitRadarAndMirror(
-    gta::assets::AssetManager& assets,
+/// 右欄 4 線道雷達：標題「4 線道 GPS」，三條車道分隔線，前方 56 m 內的障礙與道具，玩家藍點在最下方一列。
+/// 不在雷達上畫校警位置：校警由畫面中間的圓圈負責（避免兩處重複，也避免和玩家點重疊）。
+void drawGpsRadar(
+    const gta::assets::AssetManager& assets,
+    const entt::registry& registry,
+    const gta::sim::CarState& car,
     const gta::sim::PursuitState& pursuit,
     float viewportW
 ) {
+    using namespace gta::sim;
+    const Rectangle r = gpsRadarRect(viewportW);
+    drawGpsFrame(r, pursuit.active);
+    DrawTextEx(assets.uiFont(), "4 線道 GPS", Vector2{r.x + 10.0f, r.y + 6.0f}, 16, 1, Color{226, 232, 240, 255});
+
+    for (int i = 1; i <= 3; ++i) {
+        const float lx = r.x + kGpsRadarSX + static_cast<float>(i) * kGpsRadarSW / 4.0f;
+        DrawRectangleRec(Rectangle{lx, r.y + kGpsRadarSY, 1.0f, kGpsRadarSH}, Color{148, 163, 184, 80});
+    }
+    auto dot = [&](const TransformRoad& tr, float radius, Color c) {
+        if (tr.zRel <= 0.0f || tr.zRel >= kGpsLookAheadM) return;
+        DrawCircleV(Vector2{r.x + gpsRadarX(tr.laneX), r.y + gpsRadarY(tr.zRel)}, radius, c);
+    };
+    for (auto e : registry.view<const TransformRoad, const ObstacleComp>()) {
+        const bool hard = registry.get<const ObstacleComp>(e).isHard;
+        dot(registry.get<const TransformRoad>(e), hard ? 6.0f : 4.5f, hard ? Color{239, 68, 68, 255} : Color{255, 161, 0, 255});
+    }
+    for (auto e : registry.view<const TransformRoad, const PowerupComp>()) {
+        dot(registry.get<const TransformRoad>(e), 5.5f, Color{255, 203, 0, 255});
+    }
+    DrawCircleV(Vector2{r.x + gpsRadarX(car.laneX), r.y + gpsRadarPlayerY()}, 7.0f, Color{102, 191, 255, 255});
+}
+
+/// V2-6：校警追捕圓圈與後視鏡，取代原本的追捕條。
+/// 圓圈：中心在畫面正中央、半徑 64、邊線 3 px（外加 1 px 黑色細邊）。紅色三角形指向校警的方向
+/// （bearingDeg 由 sim 的 pursuitBearingDeg 算出、再由呼叫端用 easeBearingDeg 平滑），旁邊寫距離（一位小數）；攔截階段改寫「攔截！」。
+/// 邊線與距離字的顏色依 pursuitCloseTier：超過 20 m 灰白、8 到 20 m 橘、8 m 以內紅，且 8 m 以內整組以 0.5 秒週期閃爍。
+/// 後視鏡：只在「後方逼近且小於 28 m」時顯示，鏡中是警車正面（取不到新素材時退回舊素材，不讓鏡子空白）。
+void drawPursuitRingAndMirror(
+    gta::assets::AssetManager& assets,
+    const gta::sim::PursuitState& pursuit,
+    float bearingDeg,
+    float viewportW,
+    float viewportH
+) {
+    using namespace gta::sim;
     if (!pursuit.active) return;
 
-    const float barW = 360.0f;
-    const float barH = 44.0f;
-    const float barX = viewportW * 0.5f - barW * 0.5f;
-    const float barY = 116.0f;
-    const Color sirenCol = (static_cast<int>(pursuit.sirenPhase) % 2 == 0) ? RED : Color{56, 189, 248, 255};
+    const Font& font = assets.uiFont();
+    const Vector2 c{viewportW * 0.5f, viewportH * 0.5f};
+    constexpr float R = 64.0f;
+    const float d = pursuit.distanceBehindM;
+    const bool intercept = (pursuit.phase == PursuitPhase::Intercepting) || d <= 0.2f;
+    const int tier = pursuitCloseTier(d);
+    const Color tierCol = (tier == 0) ? Color{226, 232, 240, 255} : (tier == 1 ? Color{255, 161, 0, 255} : Color{239, 68, 68, 255});
+    const float flash = (tier == 2 && std::fmod(GetTime(), 0.5) >= 0.25) ? 0.6f : 1.0f;
 
-    DrawRectangleRounded(Rectangle{barX, barY, barW, barH}, 0.2f, 6, Color{15, 23, 42, 232});
-    DrawRectangleRoundedLinesEx(Rectangle{barX, barY, barW, barH}, 0.2f, 6, 2.0f, sirenCol);
+    DrawRing(c, R + 1.5f, R + 2.5f, 0.0f, 360.0f, 72, Fade(BLACK, 0.45f * flash));
+    DrawRing(c, R - 1.5f, R + 1.5f, 0.0f, 360.0f, 72, Fade(tierCol, 0.6f * flash));
 
-    const char* phaseLabel = (pursuit.phase == gta::sim::PursuitPhase::Intercepting)
-        ? "校警切入前方攔截中！"
-        : (pursuit.phase == gta::sim::PursuitPhase::Overtaking
-               ? TextFormat("校警並排超車！距離 %.1f m", pursuit.distanceBehindM)
-               : TextFormat("校警後方逼近：%.1f m（36m 甩開）", pursuit.distanceBehindM));
-    DrawTextEx(assets.uiFont(), phaseLabel, Vector2{barX + 14.0f, barY + 4.0f}, 17, 1, sirenCol);
+    const float th = bearingDeg * DEG2RAD;
+    const Vector2 dir{std::sin(th), -std::cos(th)};     // 0° = 正上方，順時針
+    const Vector2 perp{std::cos(th), std::sin(th)};
+    auto triangle = [&](Vector2 off, Color col) {
+        const Vector2 b{c.x + dir.x * (R + 3.0f) + off.x, c.y + dir.y * (R + 3.0f) + off.y};
+        const Vector2 tip{c.x + dir.x * (R + 25.0f) + off.x, c.y + dir.y * (R + 25.0f) + off.y};
+        const Vector2 p1{b.x + perp.x * 12.0f, b.y + perp.y * 12.0f};
+        const Vector2 p2{b.x - perp.x * 12.0f, b.y - perp.y * 12.0f};
+        DrawTriangle(tip, p1, p2, col);   // raylib 只畫逆時針的三角形，兩種順序都畫，不用管旋轉後的方向
+        DrawTriangle(tip, p2, p1, col);
+    };
+    for (const Vector2 off : {Vector2{-1.5f, -1.5f}, Vector2{1.5f, -1.5f}, Vector2{-1.5f, 1.5f}, Vector2{1.5f, 1.5f}}) {
+        triangle(off, Fade(BLACK, 0.22f * flash));   // 約 3 px 的黑色陰影
+    }
+    triangle(Vector2{0.0f, 0.0f}, Fade(Color{239, 68, 68, 255}, flash));
 
-    // Distance progress bar (0m = caught on right, 36m = escaped on left)
-    const float trackX = barX + 14.0f;
-    const float trackY = barY + 27.0f;
-    const float trackW = barW - 28.0f;
-    DrawRectangle(static_cast<int>(trackX), static_cast<int>(trackY), static_cast<int>(trackW), 10, Color{51, 65, 85, 255});
-    const float closeness = 1.0f - std::clamp(pursuit.distanceBehindM / 36.0f, 0.0f, 1.0f);
-    DrawRectangle(static_cast<int>(trackX), static_cast<int>(trackY), static_cast<int>(trackW * closeness), 10,
-                  closeness > 0.75f ? RED : ORANGE);
-    // Police icon moving right toward Player icon at right end
-    DrawCircle(static_cast<int>(trackX + trackW * closeness), static_cast<int>(trackY + 5.0f), 6.0f, sirenCol);
-    DrawCircle(static_cast<int>(trackX + trackW), static_cast<int>(trackY + 5.0f), 6.0f, Color{74, 222, 128, 255});
+    const char* txt = intercept ? "攔截！" : TextFormat("%.1f m", d);
+    const Vector2 sz = MeasureTextEx(font, txt, 26, 1);
+    const Vector2 a{c.x + dir.x * (R + 36.0f), c.y + dir.y * (R + 36.0f)};
+    const float tx = (dir.x > 0.4f) ? a.x : (dir.x < -0.4f ? a.x - sz.x : a.x - sz.x * 0.5f);
+    const float ty = (std::fabs(dir.x) > 0.4f) ? a.y - sz.y * 0.5f : (dir.y > 0.0f ? a.y : a.y - sz.y);
+    for (int i = 0; i < 8; ++i) {
+        const float ang = static_cast<float>(i) * (PI / 4.0f);
+        DrawTextEx(font, txt, Vector2{tx + 1.5f * std::cos(ang), ty + 1.5f * std::sin(ang)}, 26, 1, Fade(BLACK, 0.85f * flash));
+    }
+    DrawTextEx(font, txt, Vector2{tx, ty}, 26, 1, Fade(tierCol, flash));
 
-    // Rearview Mirror mini-window when police is Chasing behind (8m..28m)
-    if (pursuit.phase == gta::sim::PursuitPhase::Chasing && pursuit.distanceBehindM < 28.0f) {
-        const Rectangle mir{viewportW * 0.5f - 84.0f, barY + 50.0f, 168.0f, 62.0f};
+    // 後視鏡（只在後方逼近且小於 28 m）
+    if (pursuit.phase == PursuitPhase::Chasing && d < 28.0f) {
+        const Color sirenCol = (static_cast<int>(pursuit.sirenPhase) % 2 == 0) ? RED : Color{56, 189, 248, 255};
+        const Rectangle mir{viewportW * 0.5f - 84.0f, 64.0f, 168.0f, 62.0f};
         DrawRectangleRounded(mir, 0.2f, 6, Color{15, 23, 42, 225});
         DrawRectangleRoundedLinesEx(mir, 0.2f, 6, 2.0f, sirenCol);
-        DrawTextEx(assets.uiFont(), "後視鏡", Vector2{mir.x + 8.0f, mir.y + 4.0f}, 14, 1, LIGHTGRAY);
+        DrawTextEx(font, "後視鏡", Vector2{mir.x + 8.0f, mir.y + 4.0f}, 14, 1, LIGHTGRAY);
 
-        if (const Texture2D* polTex = assets.getTexture("assets/sprites/obs_police_pursuit.png", false)) {
-            const float mScale = std::clamp(1.0f - (pursuit.distanceBehindM / 28.0f), 0.25f, 0.95f);
+        const Texture2D* polTex = assets.getTexture("assets/sprites/obs_police_front.png", false);
+        if (polTex == nullptr) polTex = assets.getTexture("assets/sprites/obs_police_pursuit.png", false);
+        if (polTex != nullptr) {
+            const float mScale = std::clamp(1.0f - (d / 28.0f), 0.25f, 0.95f);
             const float dw = 92.0f * mScale;
             const float dh = 68.0f * mScale;
             DrawTexturePro(*polTex,
@@ -360,6 +415,151 @@ void drawPursuitRadarAndMirror(
                            Rectangle{mir.x + mir.width * 0.5f - dw * 0.5f, mir.y + mir.height - dh + 4.0f, dw, dh},
                            Vector2{0, 0}, 0.0f, WHITE);
         }
+    }
+}
+
+/// V2-3：事件 log 的分類色條與小標顏色。
+Color logKindColor(gta::sim::LogKind k) {
+    switch (k) {
+        case gta::sim::LogKind::Gain:        return Color{250, 204, 21, 255};
+        case gta::sim::LogKind::Loss:        return Color{248, 113, 113, 255};
+        case gta::sim::LogKind::Shield:      return Color{74, 222, 128, 255};
+        case gta::sim::LogKind::Info:        return Color{203, 213, 225, 255};
+        case gta::sim::LogKind::DriftBlue:   return Color{102, 191, 255, 255};
+        case gta::sim::LogKind::DriftOrange: return Color{255, 161, 0, 255};
+        case gta::sim::LogKind::DriftPink:   return Color{244, 114, 182, 255};
+    }
+    return WHITE;
+}
+
+Color logToneColor(gta::sim::LogTagTone tone) {
+    switch (tone) {
+        case gta::sim::LogTagTone::Gold:   return Color{250, 204, 21, 255};
+        case gta::sim::LogTagTone::Red:    return Color{248, 113, 113, 255};
+        case gta::sim::LogTagTone::Orange: return Color{251, 146, 60, 255};
+        case gta::sim::LogTagTone::Green:  return Color{74, 222, 128, 255};
+        case gta::sim::LogTagTone::Grey:   return Color{203, 213, 225, 255};
+    }
+    return WHITE;
+}
+
+/// V2-3：左下事件 log，取代原本的 toast。容器 (16,490) 440×178，列由下往上堆、最新的在最下面，
+/// 底緣 y = 668（剛好在 [Esc] 標籤上方）。每行高 30、行距 4，底色 rgba(15,23,42,.86)，左側 4 px 分類色條，
+/// 主文字字級 20、白色；小標靠右，字級 20、依類別著色、彼此相距 12 px。新行從左邊滑入（26 px、0.16 秒），
+/// 存活與淡出由 sim 的 logRowAlpha 決定。
+void drawEventLog(gta::assets::AssetManager& assets, const gta::sim::EventLog& log) {
+    constexpr float kLeft = 16.0f, kBottom = 668.0f, kWidth = 440.0f, kRowH = 30.0f, kRowGap = 4.0f;
+    constexpr float kSlideSec = 0.16f, kSlidePx = 26.0f;
+    const int n = static_cast<int>(log.rows.size());
+    for (int i = 0; i < n; ++i) {
+        const auto& row = log.rows[static_cast<size_t>(i)];
+        const int fromNewest = n - 1 - i;
+        const float y     = kBottom - kRowH - static_cast<float>(fromNewest) * (kRowH + kRowGap);
+        const float u     = std::clamp(row.ageSec / kSlideSec, 0.0f, 1.0f);
+        const float slide = 1.0f - (1.0f - u) * (1.0f - u);   // ease-out
+        const float a     = gta::sim::logRowAlpha(row) * slide;
+        const float x     = kLeft - kSlidePx * (1.0f - slide);
+        DrawRectangleRec(Rectangle{x, y, kWidth, kRowH}, Fade(Color{15, 23, 42, 255}, 0.86f * a));
+        DrawRectangleRec(Rectangle{x, y, 4.0f, kRowH}, Fade(logKindColor(row.kind), a));
+        DrawTextEx(assets.uiFont(), row.text.c_str(), Vector2{x + 14.0f, y + 5.0f}, 20, 1, Fade(WHITE, a));
+        float rx = x + kWidth - 10.0f;
+        for (auto it = row.tags.rbegin(); it != row.tags.rend(); ++it) {
+            const Vector2 sz = MeasureTextEx(assets.uiFont(), it->text.c_str(), 20, 1);
+            rx -= sz.x;
+            DrawTextEx(assets.uiFont(), it->text.c_str(), Vector2{rx, y + 5.0f}, 20, 1, Fade(logToneColor(it->tone), a));
+            rx -= 12.0f;
+        }
+    }
+}
+
+/// V2-4：車下的飄移集氣條。200×14、水平置中在玩家車的畫面 x、y = 車子錨點 y + 21，右緣不超過 1076（車速表左緣再留 8 px）。
+/// 三段（藍、橘、粉）寬度正比於各階門檻，邊框為該階顏色、底為該色 alpha 0.2、填色為實色；粉色集滿時外發光。
+/// 條下方一行效果字，數字取自 sim 的 driftRelease* 函式。
+void drawDriftBar(gta::assets::AssetManager& assets, const gta::sim::DriftBarAnim& bar,
+                  float t1, float t2, float t3, float carScreenX, float carScreenY, bool policeChasing) {
+    using namespace gta::sim;
+    if (bar.alpha <= 0.0f) return;
+    const float a = bar.alpha;
+    const Color tierCol[3] = {Color{102, 191, 255, 255}, Color{255, 161, 0, 255}, Color{244, 114, 182, 255}};
+    const DriftBarGeometry geo = driftBarGeometry(t1, t2, t3);
+    const float left = driftBarLeftX(carScreenX, 16.0f, 1076.0f);
+    const float top  = carScreenY + 21.0f;
+    for (int i = 0; i < 3; ++i) {
+        const Rectangle r{left + geo.x[i], top, geo.w[i], kDriftBarHeightPx};
+        DrawRectangleRounded(r, 0.43f, 4, Fade(tierCol[i], 0.2f * a));
+        const float fill = driftBarSegmentFill(t1, t2, t3, bar.shownTimer, i);
+        if (fill > 0.0f) DrawRectangleRounded(Rectangle{r.x, r.y, r.width * fill, r.height}, 0.43f, 4, Fade(tierCol[i], a));
+        DrawRectangleRoundedLinesEx(Rectangle{r.x + 2, r.y + 2, r.width - 4, r.height - 4}, 0.2f, 4, 2.0f, Fade(tierCol[i], a));
+        if (i == 2 && fill >= 1.0f) {
+            // 粉色集滿：外發光（約 12 px）
+            for (int g = 1; g <= 6; ++g) {
+                const float e = static_cast<float>(g) * 2.0f;
+                DrawRectangleRoundedLinesEx(Rectangle{r.x - e, r.y - e, r.width + 2 * e, r.height + 2 * e}, 0.43f, 4, 2.0f,
+                                            Fade(tierCol[2], 0.30f * a * (1.0f - static_cast<float>(g - 1) / 6.0f)));
+            }
+        }
+    }
+    const std::string txt = driftBarEffectText(bar.shownTier, policeChasing);
+    const Color txtCol = (bar.shownTier == DriftTier::None) ? Color{226, 232, 240, 255}
+                       : tierCol[static_cast<int>(bar.shownTier) - 1];
+    const Vector2 sz = MeasureTextEx(assets.uiFont(), txt.c_str(), 20, 1);
+    const float tx = std::clamp(left + kDriftBarWidthPx * 0.5f - sz.x * 0.5f, 16.0f, std::max(16.0f, 1076.0f - sz.x));
+    const float ty = top + kDriftBarHeightPx + 4.0f;
+    DrawTextEx(assets.uiFont(), txt.c_str(), Vector2{tx + 2.0f, ty + 2.0f}, 20, 1, Fade(BLACK, 0.8f * a));
+    DrawTextEx(assets.uiFont(), txt.c_str(), Vector2{tx, ty}, 20, 1, Fade(txtCol, a));
+}
+
+/// V2-7：教學第 1 步的中央橫條（1.1「按 [W] 加速」、1.2「按 [A] / [D] 換車道」）。
+/// 全寬、y = 280、高 128、黑底 alpha 0.5，上緣一行金色小標，主文字字級 40、字距 1；鍵帽寬 46、高 44、3 px 邊框、圓角 9、字級 34，
+/// 前後各留 6 px。W 鍵帽在玩家按住時亮綠，A、D 鍵帽在 1.2 期間「按過」就一直亮綠；達標後（Ok、Out 階段）主文字轉綠。
+/// 不透明度、階段與判定都來自 sim 的 TutorialBand，這裡只負責畫。
+void drawTutorialBand(gta::assets::AssetManager& assets, const gta::sim::TutorialState& tut, bool wDown, float viewportW) {
+    using namespace gta::sim;
+    const TutorialBand& b = tut.band;
+    const float a = tutorialBandAlpha(b);
+    if (a <= 0.0f) return;
+
+    constexpr float kBandY = 280.0f, kBandH = 128.0f, kSize = 40.0f;
+    constexpr float kCapW = kSize * 1.15f, kCapH = kSize * 1.10f, kCapMargin = 6.0f;
+    const Font& font = assets.uiFont();
+    const Color green{74, 222, 128, 255};
+
+    DrawRectangleRec(Rectangle{0.0f, kBandY, viewportW, kBandH}, Fade(BLACK, 0.5f * a));
+    const char* label = (b.line == BandLine::Speed) ? "教學 1.1 / 4" : "教學 1.2 / 4";
+    const Vector2 lsz = MeasureTextEx(font, label, 20, 1);
+    DrawTextEx(font, label, Vector2{(viewportW - lsz.x) * 0.5f, kBandY + 12.0f}, 20, 1, Fade(GOLD, a));
+
+    struct Seg { std::string text; char cap = 0; bool lit = false; };
+    std::vector<Seg> segs;
+    if (b.line == BandLine::Speed) {
+        segs = {Seg{"按", 0, false}, Seg{"", 'W', wDown}, Seg{"加速", 0, false}};
+    } else {
+        segs = {Seg{"按", 0, false}, Seg{"", 'A', tut.steeredLeft}, Seg{"/", 0, false}, Seg{"", 'D', tut.steeredRight}, Seg{"換車道", 0, false}};
+    }
+
+    float total = 0.0f;
+    for (const auto& s : segs) {
+        total += (s.cap != 0) ? (kCapW + 2.0f * kCapMargin) : MeasureTextEx(font, s.text.c_str(), kSize, 1).x;
+    }
+    const bool reached = (b.phase == BandPhase::Ok || b.phase == BandPhase::Out);
+    const Color mainCol = reached ? green : WHITE;
+    const float textTop = kBandY + 62.4f;   // 小標區 36 + 其餘空間的垂直置中
+    float x = (viewportW - total) * 0.5f;
+    for (const auto& s : segs) {
+        if (s.cap == 0) {
+            DrawTextEx(font, s.text.c_str(), Vector2{x, textTop}, kSize, 1, Fade(mainCol, a));
+            x += MeasureTextEx(font, s.text.c_str(), kSize, 1).x;
+            continue;
+        }
+        const Rectangle r{x + kCapMargin, textTop + (kSize - kCapH) * 0.5f, kCapW, kCapH};
+        const Color borderCol = s.lit ? green : Color{255, 255, 255, 217};
+        if (s.lit) DrawRectangleRounded(r, 0.41f, 8, Fade(green, a));
+        DrawRectangleRoundedLinesEx(Rectangle{r.x + 3.0f, r.y + 3.0f, r.width - 6.0f, r.height - 6.0f}, 0.316f, 8, 3.0f, Fade(borderCol, a));
+        const char letter[2] = {s.cap, 0};
+        const Vector2 csz = MeasureTextEx(font, letter, kSize * 0.85f, 1);
+        DrawTextEx(font, letter, Vector2{r.x + (r.width - csz.x) * 0.5f, r.y + (r.height - csz.y) * 0.5f}, kSize * 0.85f, 1,
+                   Fade(s.lit ? Color{5, 46, 22, 255} : WHITE, a));
+        x += kCapW + 2.0f * kCapMargin;
     }
 }
 
@@ -371,7 +571,8 @@ void drawHelpOverlay(
     bool isInGamePause,
     bool& outClose,
     bool& outReturnToMenu,
-    bool& outRestart // 只有 isInGamePause 時才可能為 true
+    bool& outRestart, // 只有 isInGamePause 時才可能為 true
+    const char* sessionLine = nullptr // 暫停選單才傳：模式、ID、音效狀態（原本在遊玩畫面左上面板，V2-2 搬到這裡）
 ) {
     outClose = false;
     outReturnToMenu = false;
@@ -399,6 +600,9 @@ void drawHelpOverlay(
     DrawTextEx(assets.uiFont(), "2. CAUGHT（遭攔停）：校警從後並排超車並切到正前方攔下。", Vector2{panel.x + 36, panel.y + 350}, 19, 1, Color{251, 113, 133, 255});
     DrawTextEx(assets.uiFont(), "3. CRASHED（損毀）：連續撞擊公車／貨車導致 HP 歸零。", Vector2{panel.x + 36, panel.y + 380}, 19, 1, ORANGE);
     DrawTextEx(assets.uiFont(), "4. STALLED（熄火）：非紅燈狀態停車超過 2.5 秒警告倒數。", Vector2{panel.x + 36, panel.y + 410}, 19, 1, YELLOW);
+    if (isInGamePause && sessionLine != nullptr) {
+        DrawTextEx(assets.uiFont(), sessionLine, Vector2{panel.x + 32, panel.y + 480}, 18, 1, Color{148, 163, 184, 255});
+    }
 
     // Right column: Visual Item & Pursuer Gallery using real Nano Banana sprites
     const float rx = panel.x + 630.0f;
@@ -563,16 +767,21 @@ int main() {
     float speedFlashTimer  = 0.0f;
     float speedCamCooldown = 0.0f;
     float stallTimer       = 0.0f;
-    std::string toastText;
-    float toastTtl         = 0.0f;
+    gta::sim::EventLog eventLog;                      // V2-3：事件 log，取代 toast
     std::vector<gta::render::ScorePopup> scorePopups; // B1：加扣分浮動跳字
     float scoreBounceSec   = 0.0f;                    // B1：分數面板彈跳剩餘秒數
     bool scoreBounceNegative = false;                 // 最近一次是扣分（彈跳時閃紅而不是閃白）
+    gta::sim::HpBarAnim hpAnim;                       // V2-2：血條動態（被扣的格閃白、面板抖動、邊緣紅暈、護盾金框）
+    gta::sim::DriftBarAnim driftBarAnim;              // V2-4：車下飄移集氣條的顯示狀態
+    float ringAngleDeg     = 180.0f;                  // V2-6：追捕圓圈三角形目前的角度（朝目標平滑轉動）
+    bool  ringPrimed       = false;                   // 追捕開始的第一幀直接對準目標，不從舊角度轉過去
     gta::sim::RoadCurveLUT frameCurveLUT{};
 
-    auto pushToast = [&](const std::string& msg, float dur = 1.8f) {
-        toastText = msg;
-        toastTtl  = dur;
+    using gta::sim::LogKind;
+    using gta::sim::LogTag;
+    using gta::sim::LogTagTone;
+    auto logEvent = [&](LogKind kind, std::string text, std::vector<LogTag> tags = {}) {
+        gta::sim::logPush(eventLog, kind, std::move(text), std::move(tags));
     };
 
     // B1：一次性加扣分事件的視覺回饋。delta 用「事件前後的實際分數差」（扣分被夾在 0 時會小於 500，為 0 則不顯示）。
@@ -612,7 +821,7 @@ int main() {
         bullets.clear();
 
         car = gta::sim::CarState{};
-        car.speedKmh = 42.0f;
+        car.speedKmh = gta::sim::kPlayerStartSpeedKmh;
         runStats = gta::sim::RunStats{};
         runStats.mode = asTutorial ? gta::sim::GameMode::Normal : selectedMode;
         pursuit = gta::sim::PursuitState{};
@@ -635,12 +844,16 @@ int main() {
         stallTimer       = 0.0f;
         scorePopups.clear();
         scoreBounceSec   = 0.0f;
+        gta::sim::hpBarReset(hpAnim);   // 下一次觀察只記起點，不會因為上一局的格數誤閃
+        gta::sim::logClear(eventLog);
+        gta::sim::driftBarReset(driftBarAnim);
+        ringPrimed = false;
 
         seedProps(st);
         frameCurveLUT = roadGeo.buildCurveLUT(track, car.distanceM, debugUi.manualCurveBias);
         scene = AppScene::Playing;
-        pushToast(asTutorial ? "歡迎進入教學練習場（無敵不扣血）！"
-                             : TextFormat("出發！Stage %d：%s", st.order, st.name.c_str()), 2.2f);
+        // 教學的歡迎訊息刪掉（教學橫條會說明）；正式關卡保留一行出發訊息
+        if (!asTutorial) logEvent(LogKind::Info, TextFormat("出發 Stage %d：%s", st.order, st.name.c_str()));
     };
 
     auto beginEndingSequence = [&](gta::sim::RunOutcome outcome) {
@@ -693,14 +906,14 @@ int main() {
 
         if (pursuit.active) {
             gta::sim::pushBackPolice(pursuit, 20.0f);
-            pushToast("大聲公衝擊波！並排校警已被震飛退後 20m！", 2.2f);
+            logEvent(LogKind::Info, "大聲公發動", {{"校警退 20 m", LogTagTone::Grey}});
             if (gta::sim::notifyTutorialMegaphoneHitPolice(tutorial)) {
                 pursuit.active = false;
                 pursuit.phase  = gta::sim::PursuitPhase::Inactive;
                 audio.playPowerup(); // 完成改由教學橫幅顯示，不再用 toast 預告
             }
         } else {
-            pushToast(blasted.empty() ? "大聲公發動！清空全畫面彈幕！" : "大聲公發動！前方違停已被震飛！", 2.0f);
+            logEvent(LogKind::Info, "大聲公發動", {{blasted.empty() ? "清空彈幕" : "震飛違停", LogTagTone::Grey}});
         }
     };
 
@@ -792,11 +1005,12 @@ int main() {
 
                     // Tutorial scripted triggers
                     if (tutorial.active) {
-                        gta::sim::tickTutorial(tutorial, fdt);
-                        gta::sim::notifyTutorialSpeed(tutorial, car.speedKmh);
-                        if (gta::sim::notifyTutorialSteer(tutorial, input.steer)) {
-                            audio.playPowerup();
+                        // 第 1 步由橫條階段單一驅動：先推進橫條，再通知車速與轉向（順序見 tickTutorial 的說明）
+                        if (gta::sim::tickTutorial(tutorial, fdt)) {
+                            audio.playPowerup();   // 1.2 空檔結束、進入第 2 步
                         }
+                        gta::sim::notifyTutorialSpeed(tutorial, car.speedKmh);
+                        gta::sim::notifyTutorialSteer(tutorial, input.steer);
                         // 步驟物件等「完成」橫幅結束後才生成，避免校警／斑馬線比提示先出現
                         const bool stepIntroDone = (tutorial.clearSec <= 0.0f);
                         if (stepIntroDone && tutorial.step == gta::sim::TutorialStep::MegaphonePursuit && !tutorial.spawnedStepObj) {
@@ -831,9 +1045,20 @@ int main() {
                     if (stepRes.releasedBoost != gta::sim::DriftTier::None) {
                         const int tier = static_cast<int>(stepRes.releasedBoost);
                         audio.playBoost(tier);
-                        const float pushM = (tier == 3) ? 14.0f : (tier == 2 ? 9.5f : 6.0f);
+                        const float pushM = gta::sim::driftReleasePushBackM(stepRes.releasedBoost);
+                        const bool policeWasChasing = pursuit.active;
                         gta::sim::pushBackPolice(pursuit, pushM);
-                        pushToast(tier == 3 ? "ULTRA MINI-TURBO! 粉紅火花加速甩開校警！" : "MINI-TURBO 飄移加速！", 1.5f);
+                        {
+                            // 加速量與退距取自 sim 的函式；沒有校警追捕時不顯示「校警退」（pushBackPolice 沒有作用）
+                            std::vector<LogTag> tags;
+                            tags.push_back({TextFormat("+%.0f km/h", gta::sim::driftReleaseSpeedBonusKmh(stepRes.releasedBoost)), LogTagTone::Gold});
+                            if (policeWasChasing) {
+                                tags.push_back({(pushM == std::floor(pushM)) ? TextFormat("校警退 %.0f m", pushM)
+                                                                              : TextFormat("校警退 %.1f m", pushM), LogTagTone::Grey});
+                            }
+                            logEvent(tier == 3 ? LogKind::DriftPink : (tier == 2 ? LogKind::DriftOrange : LogKind::DriftBlue),
+                                     tier == 3 ? "飄移加速（粉）" : (tier == 2 ? "飄移加速（橘）" : "飄移加速（藍）"), std::move(tags));
+                        }
                         if (gta::sim::notifyTutorialDriftBoost(tutorial)) {
                             audio.playPowerup();
                         }
@@ -859,7 +1084,7 @@ int main() {
                         const int fine = (runStats.mode == gta::sim::GameMode::Villain) ? 2400 : 1800;
                         runStats.finesNtd += fine;
                         gta::sim::addWantedHeat(pursuit, 24.0f);
-                        pushToast(TextFormat("超速測速照相！罰單 +1 ($%d)，校警開始逼近！", fine), 2.0f);
+                        logEvent(LogKind::Loss, "超速測速照相", {{"罰單 +1", LogTagTone::Red}, {TextFormat("-$%d", fine), LogTagTone::Orange}});
                     }
 
                     // Red-Light Crosswalk Spawner (normal gameplay)
@@ -872,14 +1097,13 @@ int main() {
                             auto e = registry.create();
                             registry.emplace<TransformRoad>(e, 0.0f, 52.0f, 0.0f);
                             registry.emplace<CrosswalkComp>(e, false);
-                            pushToast("前方斑馬線紅燈！減速停讓行人可獲 +1000 獎勵！", 2.2f);
+                            logEvent(LogKind::Info, "前方斑馬線紅燈：減速停讓");
                         }
                     }
                     if (isRedLight) {
                         redLightTimer -= fdt;
                         if (redLightTimer <= 0.0f) {
-                            isRedLight = false;
-                            pushToast("綠燈通行！", 1.2f);
+                            isRedLight = false;   // 「綠燈通行！」不是事件，不再出訊息
                         }
                     }
 
@@ -895,7 +1119,7 @@ int main() {
                         audio.playPowerup();
                         runStats.score += 800;
                         onScoreEvent(800);
-                        pushToast("成功甩開追捕校警！逃脫獎勵 +800！", 2.0f);
+                        logEvent(LogKind::Gain, "成功甩開追捕校警", {{"+800", LogTagTone::Gold}});
                     }
                     if (pRes.caughtPlayer && !tutorial.active && runStats.invincibleTimer <= 0.0f) {
                         runStats.tickets++;
@@ -1020,13 +1244,14 @@ int main() {
                                     const auto tmpLut = roadGeo.buildCurveLUT(track, car.distanceM, debugUi.manualCurveBias);
                                     const auto pProj = roadGeo.projectWithLUT(car.laneX, 1.15f, tmpLut);
                                     particles.emitGrazeBurst(pProj.screenX, pProj.screenY - 50.0f);
-                                    // 擦彈改由浮動跳字顯示（含連擊數），不再用 toast，toast 留給規則訊息
+                                    // 擦彈同時有浮動跳字（含連擊數）與 log 一行
                                     onScoreEvent(pts, runStats.combo);
+                                    logEvent(LogKind::Gain, TextFormat("擦彈 x%d", runStats.combo), {{TextFormat("+%d", pts), LogTagTone::Gold}});
                                 } else if (outcome == gta::sim::ContactOutcome::Hit) {
                                     ob->hit = true;
                                     if (runStats.invincibleTimer > 0.0f || tutorial.active) {
                                         audio.playPowerup();
-                                        pushToast(tutorial.active ? "練習模式無傷緩衝！" : "無敵鳴笛撞飛障礙！", 1.2f); // 原本寫「+400」但程式沒有加分；計分規則留待 Stage 2
+                                        logEvent(LogKind::Info, tutorial.active ? "練習模式：無傷" : "無敵撞飛障礙"); // 原 toast 寫「+400」但程式沒有加分；計分規則留待 Stage 2
                                         toDestroy.push_back(e);
                                     } else if (ob->isHard) {
                                         audio.playCrash();
@@ -1034,9 +1259,13 @@ int main() {
                                         car.shakeTimer   = 0.25f;
                                         car.speedKmh     = std::max(18.0f, car.speedKmh * 0.45f);
                                         const auto imp = gta::sim::resolveHardImpact(runStats);
-                                        pushToast(imp.shieldAbsorbed
-                                                      ? "綠色乖乖護盾抵銷致命撞擊！"
-                                                      : TextFormat("撞上%s！耐久度 -1（剩 %d）", def ? def->name.c_str() : "障礙", runStats.hp), 1.8f);
+                                        {
+                                            const std::string obName = def ? def->name : std::string("障礙");
+                                            // 主文字不加「護盾抵擋」：「併排違停貨車（突開車門）」等長名稱加上去會和右側小標重疊（一行只有約 416 px），
+                                            // 改由綠色小標「護盾 -1」與紅色小標「耐久 -1」區分
+                                            if (imp.shieldAbsorbed) logEvent(LogKind::Loss, "撞上" + obName, {{"護盾 -1", LogTagTone::Green}});
+                                            else                    logEvent(LogKind::Loss, "撞上" + obName, {{"耐久 -1", LogTagTone::Red}});
+                                        }
                                         toDestroy.push_back(e);
                                         if (imp.gameOver) {
                                             beginEndingSequence(gta::sim::RunOutcome::Crashed);
@@ -1051,10 +1280,15 @@ int main() {
                                         const auto imp = gta::sim::resolveSoftImpact(runStats, ob->isProtectedAnimal, def ? def->bounty : 600);
                                         onScoreEvent(runStats.score - scoreBeforeImpact, runStats.mode == gta::sim::GameMode::Villain ? runStats.combo : 0);
                                         gta::sim::addWantedHeat(pursuit, imp.wantedHeat);
+                                        // 小標的分數取「前後分數差」，不取公式值（resolveSoftImpact 會把分數夾在 0 以上）
+                                        const int softScoreDelta = runStats.score - scoreBeforeImpact;
                                         if (runStats.mode == gta::sim::GameMode::Villain) {
-                                            pushToast(TextFormat("惡棍連擊 x%d！賞金 +%d（校警通緝上升！）", runStats.combo, imp.scoreDelta), 1.6f);
+                                            logEvent(LogKind::Gain, TextFormat("惡棍連擊 x%d", runStats.combo), {{TextFormat("+%d", softScoreDelta), LogTagTone::Gold}});
                                         } else {
-                                            pushToast(TextFormat("撞到%s！扣分 500 並賠償 $%d", def ? def->name.c_str() : "障礙", imp.fineDelta), 1.6f);
+                                            std::vector<LogTag> tags;
+                                            if (softScoreDelta < 0) tags.push_back({TextFormat("%d 分", softScoreDelta), LogTagTone::Red});
+                                            tags.push_back({TextFormat("-$%d", imp.fineDelta), LogTagTone::Orange});
+                                            logEvent(LogKind::Loss, std::string("撞到") + (def ? def->name : std::string("障礙")), std::move(tags));
                                         }
                                     }
                                 }
@@ -1070,14 +1304,15 @@ int main() {
                                 if (tr.zRel > 0.7f && tr.zRel < 2.2f && std::abs(tr.laneX - car.laneX) < 0.50f) {
                                     audio.playPowerup();
                                     if (pw->type == "guai_guai") {
+                                        const int shieldBefore = runStats.shield;
                                         runStats.shield = std::min(3, runStats.shield + 1);
-                                        pushToast("獲得綠色乖乖！護盾 +1", 1.6f);
+                                        logEvent(LogKind::Shield, "獲得綠色乖乖", {{runStats.shield > shieldBefore ? "護盾 +1" : "護盾已滿", LogTagTone::Green}});
                                     } else if (pw->type == "megaphone") {
                                         runStats.megaphoneCount = std::min(3, runStats.megaphoneCount + 1);
-                                        pushToast("獲得大聲公！按 [Space] 震飛路障並逼退校警", 1.8f);
+                                        logEvent(LogKind::Info, "獲得大聲公", {{TextFormat("x%d", runStats.megaphoneCount), LogTagTone::Grey}});
                                     } else {
                                         runStats.invincibleTimer = 7.0f;
-                                        pushToast("無敵鳴笛星星啟動！7 秒無視速限與障礙！", 2.0f);
+                                        logEvent(LogKind::Info, "無敵鳴笛啟動", {{"7 秒", LogTagTone::Grey}});
                                     }
                                     toDestroy.push_back(e);
                                 }
@@ -1091,8 +1326,11 @@ int main() {
                                         } else if (runStats.mode == gta::sim::GameMode::Normal) {
                                             runStats.score += 1000;
                                             onScoreEvent(1000);
+                                            const int shieldBeforeYield = runStats.shield;
                                             runStats.shield = std::min(3, runStats.shield + 1);
-                                            pushToast("完美紅燈停讓行人！+1000 分並充能護盾！", 2.0f);
+                                            logEvent(LogKind::Gain, "完美紅燈停讓行人",
+                                                     {{"+1000", LogTagTone::Gold},
+                                                      {runStats.shield > shieldBeforeYield ? "護盾 +1" : "護盾已滿", LogTagTone::Green}});
                                         }
                                     } else if (!tutorial.active && isRedLight && car.speedKmh > 32.0f && tr.zRel < 2.2f) {
                                         cw->resolved = true;
@@ -1100,7 +1338,7 @@ int main() {
                                         runStats.tickets++;
                                         runStats.finesNtd += 3600;
                                         gta::sim::addWantedHeat(pursuit, 35.0f);
-                                        pushToast("闖紅燈未禮讓行人！罰單 $3600，校警出動追捕！", 2.2f);
+                                        logEvent(LogKind::Loss, "闖紅燈未禮讓行人", {{"罰單 -$3600", LogTagTone::Orange}});
                                     }
                                 }
                                 // If player missed tutorial crosswalk, respawn one!
@@ -1124,9 +1362,16 @@ int main() {
                         if (b.zRel > 0.8f && b.zRel < 1.9f && std::abs(b.laneX - car.laneX) < 0.34f &&
                             runStats.invincibleTimer <= 0.0f && !tutorial.active) {
                             audio.playCrash();
+                            const float speedBeforeBullet = car.speedKmh;
                             car.speedKmh   = std::max(14.0f, car.speedKmh - 12.0f);
                             car.shakeTimer = 0.12f;
-                            pushToast("遭到校警減速彈幕擊中！車速下降！", 1.2f);
+                            {
+                                std::vector<LogTag> tags;
+                                if (speedBeforeBullet - car.speedKmh >= 0.5f) {
+                                    tags.push_back({TextFormat("車速 -%.0f km/h", speedBeforeBullet - car.speedKmh), LogTagTone::Red});
+                                }
+                                logEvent(LogKind::Loss, "被校警彈幕擊中", std::move(tags));
+                            }
                             bullets.erase(bullets.begin() + i);
                             continue;
                         }
@@ -1157,7 +1402,7 @@ int main() {
                     particles.update(fdt);
                     gta::render::stepScorePopups(scorePopups, fdt);
                     if (scoreBounceSec > 0.0f) scoreBounceSec = std::max(0.0f, scoreBounceSec - fdt);
-                    if (toastTtl > 0.0f) toastTtl = std::max(0.0f, toastTtl - fdt);
+                    gta::sim::logTick(eventLog, fdt);
                 }
 
                 frameCurveLUT = roadGeo.buildCurveLUT(track, car.distanceM, debugUi.manualCurveBias);
@@ -1521,28 +1766,115 @@ int main() {
                                      Fade(GOLD, 0.35f + 0.65f * pulse));
             };
 
-            // HUD Top-Left
+            // V2-2：血條動態每一幀依 hp / shield 的變化推進（暫停時不動）
+            if (!isPausedHelp) {
+                gta::sim::hpBarObserve(hpAnim, gta::sim::hpSlots(runStats));
+                gta::sim::hpBarTick(hpAnim, GetFrameTime());
+                // 是否正在集氣直接看 car.driftTimer > 0（stepCarPhysics 不集氣時會歸零），不在這裡重複條件
+                gta::sim::driftBarTick(driftBarAnim, car.driftTimer, car.driftTier, GetFrameTime());
+                if (!pursuit.active) {
+                    ringPrimed = false;
+                } else {
+                    const float ringTarget = gta::sim::pursuitBearingDeg(pursuit, car.laneX);
+                    ringAngleDeg = ringPrimed ? gta::sim::easeBearingDeg(ringAngleDeg, ringTarget, GetFrameTime()) : ringTarget;
+                    ringPrimed   = true;
+                }
+            }
+            // 教學第 1 步畫面上只有中央橫條與 [Esc] 標籤：飄移條與事件 log 在這一步也不畫（1.1 期間按 Shift 飄移也不會冒出來）
+            const bool tutorialStep1 = tutorial.active && tutorial.step == gta::sim::TutorialStep::LaneSwitch;
+            if (scene == AppScene::Playing && !tutorialStep1) {
+                const auto barAnchor = roadGeo.projectWithLUT(car.laneX, 1.15f, frameCurveLUT);
+                drawDriftBar(assets, driftBarAnim, cfg.physics.drift.tier1BlueSec, cfg.physics.drift.tier2OrangeSec,
+                             cfg.physics.drift.tier3PinkSec, barAnchor.screenX, barAnchor.screenY, pursuit.active);
+            }
+            // 硬撞時全畫面邊緣紅暈（0.26 秒），畫在所有 HUD 面板底下
+            if (const float edgeA = gta::sim::hpEdgeFlashAlpha(hpAnim); edgeA > 0.0f) {
+                const Color c0 = Fade(Color{220, 38, 38, 255}, 0.65f * edgeA);
+                const Color c1 = Fade(Color{220, 38, 38, 255}, 0.0f);
+                const int   iw = static_cast<int>(W), ih = static_cast<int>(H);
+                DrawRectangleGradientV(0, 0, iw, 120, c0, c1);
+                DrawRectangleGradientV(0, ih - 120, iw, 120, c1, c0);
+                DrawRectangleGradientH(0, 0, 120, ih, c0, c1);
+                DrawRectangleGradientH(iw - 120, 0, 120, ih, c1, c0);
+            }
+
+            // HUD Top-Left：狀態面板 270×94（V2-2）。[H] 說明、[M] 音、模式與 ID 不再畫在遊玩畫面，
+            // 搬到暫停選單與結算畫面（drawHelpOverlay、ResultReport）。
             if (hud.statusPanel) {
-                DrawRectangle(16, 14, 368, 122, Color{15, 23, 42, 225});
-                DrawRectangleLines(16, 14, 368, 122, Color{74, 222, 128, 255});
-                DrawTextEx(assets.uiFont(),
-                           tutorial.active ? "教學練習模式（無傷不扣血）"
-                                           : TextFormat("耐久度 HP：%d / %d ｜ 乖乖護盾：%d", runStats.hp, runStats.maxHp, runStats.shield),
-                           Vector2{28, 22}, 20, 1, WHITE);
-                DrawTextEx(assets.uiFont(),
-                           TextFormat("大聲公 [Space] x%d ｜ [H] 說明 ｜ [M] %s", runStats.megaphoneCount, audio.isMuted() ? "靜" : "音"),
-                           Vector2{28, 54}, 19, 1, GOLD);
-                DrawTextEx(assets.uiFont(),
-                           TextFormat("模式：%s ｜ ID：%s", runStats.mode == gta::sim::GameMode::Villain ? "惡棍三寶" : "正常防禦", playerIdBuf),
-                           Vector2{28, 88}, 18, 1, runStats.mode == gta::sim::GameMode::Villain ? Color{251, 113, 133, 255} : Color{52, 211, 153, 255});
-                unlockGlow(hudNew.statusPanel, Rectangle{16, 14, 368, 122});
+                const Font& uiFont  = assets.uiFont();
+                const float px      = 16.0f + gta::sim::hpPanelShakeOffsetPx(hpAnim);
+                const float py      = 14.0f;
+                const Color kGreen{74, 222, 128, 255};
+                const Color kRed{239, 68, 68, 255};
+                DrawRectangle(static_cast<int>(px), static_cast<int>(py), 270, 94, Color{15, 23, 42, 225});
+                DrawRectangleLines(static_cast<int>(px), static_cast<int>(py), 270, 94, kGreen);
+                if (tutorial.active) {
+                    // 教學不扣血（main.cpp 撞擊處），畫血條會誤導：只留標題與大聲公
+                    DrawTextEx(uiFont, "教學練習（不扣血）", Vector2{px + 12, py + 8}, 18, 1, WHITE);
+                } else {
+                    const auto slots = gta::sim::hpSlots(runStats);
+                    DrawTextEx(uiFont, "耐久度", Vector2{px + 12, py + 8}, 18, 1, WHITE);
+                    const int needLv = gta::sim::hpNeedLevel(slots);
+                    const char* needTxt = (needLv == 2) ? "失敗"
+                                        : (needLv == 1) ? "最後一次"
+                                                        : TextFormat("可撞 %d 次", slots.remainingHits);
+                    const Vector2 needSz = MeasureTextEx(uiFont, needTxt, 18, 1);
+                    DrawTextEx(uiFont, needTxt, Vector2{px + 270 - 12 - needSz.x, py + 8}, 18, 1,
+                               needLv > 0 ? Color{248, 113, 113, 255} : GOLD);
+
+                    const float gainP = gta::sim::hpGainPulseProgress(hpAnim);
+                    for (int i = 0; i < gta::sim::kHpBarSlotCount; ++i) {
+                        const Rectangle r{px + 12.0f + 42.0f * static_cast<float>(i), py + 34.0f, 36.0f, 18.0f};
+                        const Rectangle inner{r.x + 2, r.y + 2, r.width - 4, r.height - 4};
+                        const bool isShield = (i < gta::sim::kShieldSlotCount);
+                        const bool lit      = gta::sim::hpBarSlotLit(slots, i);
+                        const Color litCol  = isShield ? kGreen : kRed;
+                        if (hpAnim.flashSlot == i) {
+                            // 剛被扣掉的格：熄滅前先閃白 0.17 秒
+                            DrawRectangleRounded(r, 0.333f, 6, WHITE);
+                        } else if (lit) {
+                            DrawRectangleRounded(r, 0.333f, 6, litCol);
+                        } else if (isShield) {
+                            // 護盾空格：淡綠虛線框（綠、alpha 0.28）
+                            const Color dash = Fade(kGreen, 0.28f);
+                            const float len = 5.0f, gap = 3.0f;
+                            for (float x = r.x; x < r.x + r.width; x += len + gap) {
+                                const float w = std::min(len, r.x + r.width - x);
+                                DrawRectangleRec(Rectangle{x, r.y, w, 2}, dash);
+                                DrawRectangleRec(Rectangle{x, r.y + r.height - 2, w, 2}, dash);
+                            }
+                            for (float y = r.y; y < r.y + r.height; y += len + gap) {
+                                const float h = std::min(len, r.y + r.height - y);
+                                DrawRectangleRec(Rectangle{r.x, y, 2, h}, dash);
+                                DrawRectangleRec(Rectangle{r.x + r.width - 2, y, 2, h}, dash);
+                            }
+                        } else {
+                            // 耐久空格：深紅底與邊框
+                            DrawRectangleRounded(r, 0.333f, 6, Color{127, 29, 29, 56});
+                            DrawRectangleRoundedLinesEx(inner, 0.143f, 6, 2.0f, Color{127, 29, 29, 255});
+                        }
+                        // 撿到護盾：新亮起的那格做金色擴散外框（0.75 秒一輪、兩輪）
+                        if (gainP >= 0.0f && hpAnim.gainSlot == i) {
+                            const float spread = 14.0f * gainP;
+                            if (spread >= 1.0f) {
+                                DrawRectangleRoundedLinesEx(
+                                    Rectangle{r.x - spread, r.y - spread, r.width + 2 * spread, r.height + 2 * spread},
+                                    0.3f, 6, spread, Fade(Color{255, 203, 0, 255}, 0.9f * (1.0f - gainP)));
+                            }
+                        }
+                    }
+                }
+                DrawTextEx(uiFont, TextFormat("大聲公 [Space] x%d", runStats.megaphoneCount), Vector2{px + 12, py + 64}, 19, 1, GOLD);
+                unlockGlow(hudNew.statusPanel, Rectangle{16, 14, 270, 94});
             }
 
             if (hud.gps) {
-                drawTopGpsMinimap(assets, registry, car, pursuit, stage, tutorial.active, W);
-                unlockGlow(hudNew.gps, gpsRect(W));
+                // 教學沒有終點距離，只畫雷達；提示外框只框雷達（進度條不做提示）
+                if (!tutorial.active) drawGpsProgressBar(assets, registry, car, pursuit, stage, W);
+                drawGpsRadar(assets, registry, car, pursuit, W);
+                unlockGlow(hudNew.gps, gpsRadarRect(W));
             }
-            if (hud.pursuitRadar) drawPursuitRadarAndMirror(assets, pursuit, W);
+            if (hud.pursuitRadar) drawPursuitRingAndMirror(assets, pursuit, ringAngleDeg, W, H);
 
             // HUD Top-Right
             if (hud.scorePanel) {
@@ -1564,7 +1896,8 @@ int main() {
                 unlockGlow(hudNew.scorePanel, Rectangle{W - 310, 14, 294, 92});
             }
 
-            // Contextual Action Prompts (above car!)
+            // Contextual Action Prompts：V2-6 之後追捕圓圈的距離字會落在畫面中央偏下（y 約 425 到 475），舊位置 y=425 會壓住它，
+            // 所以追捕提示與熄火警告改放在圓圈上方、後視鏡下方（y=178）
             // 教學模式由教學橫幅負責說明，這裡不再重複同一句提示
             if (scene == AppScene::Playing && !isPausedHelp && !tutorial.active) {
                 if (pursuit.active && pursuit.distanceBehindM <= 12.0f) {
@@ -1572,21 +1905,26 @@ int main() {
                     const char* prompt = (runStats.megaphoneCount > 0)
                         ? "按 [Space 空白鍵] 發射大聲公擊退校警！"
                         : "按住 [Shift + A/D] 飄移集氣加速甩開校警！";
-                    DrawRectangleRounded(Rectangle{W * 0.5f - 245, 425, 490, 44}, 0.2f, 6, flash ? Color{180, 83, 9, 240} : Color{15, 23, 42, 235});
-                    DrawRectangleRoundedLinesEx(Rectangle{W * 0.5f - 245, 425, 490, 44}, 0.2f, 6, 2.5f, GOLD);
-                    DrawTextEx(assets.uiFont(), prompt, Vector2{W * 0.5f - 216, 435}, 21, 1, WHITE);
+                    DrawRectangleRounded(Rectangle{W * 0.5f - 245, 178, 490, 44}, 0.2f, 6, flash ? Color{180, 83, 9, 240} : Color{15, 23, 42, 235});
+                    DrawRectangleRoundedLinesEx(Rectangle{W * 0.5f - 245, 178, 490, 44}, 0.2f, 6, 2.5f, GOLD);
+                    DrawTextEx(assets.uiFont(), prompt, Vector2{W * 0.5f - 216, 188}, 21, 1, WHITE);
                 } else if (stallTimer > 0.15f) {
-                    DrawRectangleRounded(Rectangle{W * 0.5f - 200, 425, 400, 44}, 0.2f, 6, Color{153, 27, 27, 240});
+                    DrawRectangleRounded(Rectangle{W * 0.5f - 200, 178, 400, 44}, 0.2f, 6, Color{153, 27, 27, 240});
                     DrawTextEx(assets.uiFont(), TextFormat("即將熄火！快按 [W] 加速 (%.1f s)", std::max(0.0f, 2.5f - stallTimer)),
-                               Vector2{W * 0.5f - 172, 435}, 21, 1, YELLOW);
+                               Vector2{W * 0.5f - 172, 188}, 21, 1, YELLOW);
                 } else if (isRedLight) {
                     DrawRectangle(static_cast<int>(W * 0.5f - 155), 234, 310, 36, Color{153, 27, 27, 230});
                     DrawTextEx(assets.uiFont(), "前方紅燈！按 [S] 減速禮讓行人", Vector2{W * 0.5f - 135, 241}, 20, 1, YELLOW);
                 }
             }
 
-            // Tutorial Mission Banner
-            if (tutorial.active && scene == AppScene::Playing) {
+            // V2-7：第 1 步改由中央橫條說明與判定（1.1 加速、1.2 換道），這一步不畫左側舊橫幅
+            if (tutorial.active && scene == AppScene::Playing && tutorial.step == gta::sim::TutorialStep::LaneSwitch) {
+                drawTutorialBand(assets, tutorial, IsKeyDown(KEY_W) || IsKeyDown(KEY_UP), W);
+            }
+
+            // Tutorial Mission Banner（第 2 到 4 步與自由練習，維持左側橫幅）
+            if (tutorial.active && scene == AppScene::Playing && tutorial.step != gta::sim::TutorialStep::LaneSwitch) {
                 const bool showCleared = (tutorial.clearSec > 0.0f);
                 if (showCleared) {
                     // 剛完成一步：只顯示「完成」，等倒數結束才換成下一步說明
@@ -1619,31 +1957,31 @@ int main() {
             // Bottom-Right Speedometer
             const float spX = W - 196.0f;
             const float spY = H - 148.0f;
-            const bool overspeed = (car.speedKmh > stage.speedLimitKmh);
+            // 教學跑在關卡一（速限 30），但起步車速 42 就已超過；教學不開測速照相，所以車速表在教學中不變紅、也不顯示速限
+            const bool overspeed = !tutorial.active && (car.speedKmh > stage.speedLimitKmh);
             if (hud.speedometer) {
                 DrawRectangle(static_cast<int>(spX), static_cast<int>(spY), 180, 132, Color{15, 23, 42, 228});
                 DrawRectangleLinesEx(Rectangle{spX, spY, 180, 132}, 3.0f, overspeed ? RED : SKYBLUE);
                 DrawTextEx(assets.uiFont(), TextFormat("%.0f km/h", car.speedKmh),
                            Vector2{spX + 24.0f, spY + 26.0f}, 34, 1, overspeed ? Color{248, 113, 113, 255} : Color{74, 222, 128, 255});
-                DrawTextEx(assets.uiFont(),
-                           stage.speedLimitKmh >= 900.0f ? "速限：無限制" : TextFormat("速限：%.0f km/h", stage.speedLimitKmh),
-                           Vector2{spX + 22.0f, spY + 88.0f}, 19, 1, GOLD);
+                if (!tutorial.active) {
+                    DrawTextEx(assets.uiFont(),
+                               stage.speedLimitKmh >= 900.0f ? "速限：無限制" : TextFormat("速限：%.0f km/h", stage.speedLimitKmh),
+                               Vector2{spX + 22.0f, spY + 88.0f}, 19, 1, GOLD);
+                }
                 unlockGlow(hudNew.speedometer, Rectangle{spX, spY, 180, 132});
             }
 
-            // toast 往上移 44px，把左下角最底下留給 [Esc] 暫停提示
-            const int toastY = static_cast<int>(H) - 100;
-            if (toastTtl > 0.0f && scene == AppScene::Playing) {
-                DrawRectangle(16, toastY, 560, 44, Color{15, 23, 42, 232});
-                DrawRectangleLines(16, toastY, 560, 44, GOLD);
-                DrawTextEx(assets.uiFont(), toastText.c_str(), Vector2{28, static_cast<float>(toastY) + 10.0f}, 20, 1, GOLD);
-            }
+            // V2-3：事件 log（左下，底緣在 [Esc] 標籤上方），取代原本的 toast
+            if (scene == AppScene::Playing && !tutorialStep1) drawEventLog(assets, eventLog);
 
             // 常駐的暫停提示：不屬於任何會被教學隱藏的 HUD 群組（C5），新手一開始就看得到怎麼暫停離開
             if (scene == AppScene::Playing && !isPausedHelp) {
                 // 做成有底色與外框的小標籤，不再是一行灰色小字；每局前 6 秒外框會脈動吸引注意
                 const Rectangle escTag{16, H - 42.0f, 132, 32};
-                const bool attract = runStats.elapsedSec < 6.0f;
+                // 正式關卡每局前 6 秒脈動；教學則是整個第 1 步脈動、第 2 步起停止（新手一進來就看得到怎麼暫停離開）
+                const bool attract = tutorial.active ? (tutorial.step == gta::sim::TutorialStep::LaneSwitch)
+                                                     : (runStats.elapsedSec < 6.0f);
                 const float pulse  = attract ? (0.55f + 0.45f * std::sin(static_cast<float>(GetTime()) * 7.0f)) : 0.85f;
                 DrawRectangleRounded(escTag, 0.3f, 6, Color{15, 23, 42, 225});
                 DrawRectangleRoundedLinesEx(escTag, 0.3f, 6, 2.0f, Fade(GOLD, pulse));
@@ -1668,7 +2006,10 @@ int main() {
             // In-Game Pause / Help Overlay
             if (scene == AppScene::Playing && isPausedHelp) {
                 bool closeHelp = false, retMenu = false, restartRun = false;
-                drawHelpOverlay(assets, W, H, true, closeHelp, retMenu, restartRun);
+                drawHelpOverlay(assets, W, H, true, closeHelp, retMenu, restartRun,
+                                TextFormat("模式：%s ｜ ID：%s ｜ 音效：%s (按 M)",
+                                           runStats.mode == gta::sim::GameMode::Villain ? "惡棍三寶" : "正常防禦",
+                                           playerIdBuf, audio.isMuted() ? "靜音" : "開啟"));
                 if (closeHelp) isPausedHelp = false;
                 if (restartRun) pendingRestart = true;
                 if (retMenu) {
@@ -1705,6 +2046,9 @@ int main() {
                 DrawTextEx(assets.uiFont(), "特別備註：因保育類動物傷亡數大於 0，動保團體已介入調查！",
                            Vector2{196, 466}, 20, 1, YELLOW);
             }
+            DrawTextEx(assets.uiFont(),
+                       TextFormat("模式：%s ｜ ID：%s", runStats.mode == gta::sim::GameMode::Villain ? "惡棍三寶" : "正常防禦", playerIdBuf),
+                       Vector2{196, 508}, 18, 1, Color{148, 163, 184, 255});
 
             if (uiButton(assets.uiFont(), Rectangle{196, 548, 210, 56}, "回關卡選擇", Color{51, 65, 85, 240}, LIGHTGRAY, WHITE, 22)) {
                 scene = AppScene::MapSelect;

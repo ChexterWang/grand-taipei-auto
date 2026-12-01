@@ -141,4 +141,46 @@ inline PursuitStepResult stepPursuit(
     return res;
 }
 
+/// 追捕圓圈的三角形方位角（度）：從正上方起算、順時針，0 = 正上方、90 = 右側、180 = 正下方。
+/// 依距離分三段，與 stepPursuit 的階段門檻一致：
+///   > 8 m（後方逼近）：在正下方，隨校警橫向位置最多偏 ±30°；
+///   0 到 8 m（並排超車）：從正下方轉向校警切進的那一側，8 m 時 180°、接近 0 m 時 90°；
+///   ≤ 0.2 m（切入攔截）：0°（正上方）。
+/// 橫向差 = policeLaneX - carLaneX，正值表示校警在右側。
+inline float pursuitBearingDeg(const PursuitState& p, float carLaneX) {
+    const float lat = p.policeLaneX - carLaneX;
+    const float d   = p.distanceBehindM;
+    if (p.phase == PursuitPhase::Intercepting || d <= 0.2f) return 0.0f;
+    if (d <= 8.0f) {
+        const float f = 1.0f - d / 8.0f;
+        return (lat >= 0.0f) ? (180.0f - 90.0f * f) : (180.0f + 90.0f * f);
+    }
+    return 180.0f - std::clamp(lat * 20.0f, -30.0f, 30.0f);
+}
+
+/// 把角度包到 [0, 360)。
+inline float wrapDeg360(float a) {
+    float r = std::fmod(a, 360.0f);
+    if (r < 0.0f) r += 360.0f;
+    return r;
+}
+
+/// 從 from 轉到 to 的最短角差，範圍 [-180, 180)；正值表示順時針（剛好差 180° 時回傳 -180）。
+inline float shortestAngleDiffDeg(float from, float to) {
+    return std::fmod(to - from + 540.0f + 360.0f * 4.0f, 360.0f) - 180.0f;
+}
+
+/// 圓圈三角形的轉動：沿最短弧指數趨近目標角度（rate 14 約 0.1 秒追上）。跨過 0°／360° 時走短邊，不會繞一大圈。
+inline float easeBearingDeg(float current, float target, float dt, float rate = 14.0f) {
+    const float diff = shortestAngleDiffDeg(current, target);
+    return wrapDeg360(current + diff * (1.0f - std::exp(-rate * dt)));
+}
+
+/// 距離分級，給圓圈的邊線與距離字選顏色：0 = 超過 20 m、1 = 8 到 20 m、2 = 8 m 以內（含 8.0，要閃爍）。
+inline int pursuitCloseTier(float distanceM) {
+    if (distanceM > 20.0f) return 0;
+    if (distanceM > 8.0f)  return 1;
+    return 2;
+}
+
 } // namespace gta::sim

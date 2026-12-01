@@ -16,6 +16,7 @@
 #include <filesystem>
 #include <fstream>
 #include <string>
+#include <vector>
 
 #include "config/ConfigLoader.hpp"
 #include "render/BackgroundLayout.hpp"
@@ -25,6 +26,10 @@
 #include "core/Utf8Codepoints.hpp"
 #include "sim/CarPhysics.hpp"
 #include "sim/CollisionSystem.hpp"
+#include "sim/DriftBar.hpp"
+#include "sim/EventLog.hpp"
+#include "sim/GpsLayout.hpp"
+#include "sim/HpBarAnim.hpp"
 #include "sim/MovementAI.hpp"
 #include "sim/Projection.hpp"
 #include "sim/PursuitSystem.hpp"
@@ -195,59 +200,192 @@ void testC1TrackContinuityAndOutRunLUT() {
     CHECK(std::abs(lut.offsetAtP(0.0f)) > 10.0f);
 }
 
-void testFourStepInteractiveTutorial() {
-    gta::sim::TutorialState tut{};
-    gta::sim::resetTutorial(tut);
-    CHECK(tut.active && tut.step == gta::sim::TutorialStep::LaneSwitch);
+// 與 main.cpp 同順序推進教學一個固定步長：tickTutorial → notifyTutorialSpeed → notifyTutorialSteer。
+// 回傳 tickTutorial 的結果（true = 這一個步長剛進第 2 步）。
+constexpr float kTutDt = 1.0f / 60.0f;
 
-    // 第 1 步「加速與換道」：左右各換道一次，而且車速曾達到目標，三項都滿足才完成
-    CHECK(!gta::sim::notifyTutorialSteer(tut, -1.0f));
-    CHECK(!gta::sim::notifyTutorialSteer(tut, 1.0f));   // 左右都換過了，但還沒加速到目標車速
-    CHECK(tut.step == gta::sim::TutorialStep::LaneSwitch);
-    gta::sim::notifyTutorialSpeed(tut, gta::sim::kTutorialTargetSpeedKmh - 0.1f);
-    CHECK(!tut.reachedSpeed);
-    CHECK(!gta::sim::notifyTutorialSteer(tut, 0.0f));   // 差一點點，不算
-    gta::sim::notifyTutorialSpeed(tut, gta::sim::kTutorialTargetSpeedKmh);
-    CHECK(tut.reachedSpeed);
-    CHECK(gta::sim::notifyTutorialSteer(tut, 0.0f));    // 最後一項是換道之後才滿足，下一次呼叫就會完成
-    CHECK(tut.step == gta::sim::TutorialStep::DriftBoost);
-
-    // 先加速、後換道的順序也可以；離開第 1 步之後車速通知不再有作用
-    gta::sim::TutorialState other{};
-    gta::sim::resetTutorial(other);
-    gta::sim::notifyTutorialSpeed(other, 100.0f);
-    CHECK(!gta::sim::notifyTutorialSteer(other, 1.0f));
-    CHECK(gta::sim::notifyTutorialSteer(other, -1.0f));
-    CHECK(other.step == gta::sim::TutorialStep::DriftBoost);
-    other.reachedSpeed = false;
-    gta::sim::notifyTutorialSpeed(other, 100.0f);
-    CHECK(!other.reachedSpeed);
-
-    CHECK(gta::sim::notifyTutorialDriftBoost(tut));
-    CHECK(tut.step == gta::sim::TutorialStep::MegaphonePursuit);
-
-    CHECK(gta::sim::notifyTutorialMegaphoneHitPolice(tut));
-    CHECK(tut.step == gta::sim::TutorialStep::RedLightYield);
-
-    CHECK(gta::sim::notifyTutorialRedLightYield(tut));
-    CHECK(tut.step == gta::sim::TutorialStep::FreePractice);
+bool stepTut(gta::sim::TutorialState& t, float speedKmh, float steer) {
+    const bool advanced = gta::sim::tickTutorial(t, kTutDt);
+    gta::sim::notifyTutorialSpeed(t, speedKmh);
+    gta::sim::notifyTutorialSteer(t, steer);
+    return advanced;
 }
 
-// C4：完成一步後先顯示「完成」橫幅（clearSec 倒數），之後才換下一步說明
+// 把第 1 步整段跑完（車速一直夠高、左右輪流按）。回傳用掉的步長數；等於 maxTicks 代表卡住。
+int runStep1ToEnd(gta::sim::TutorialState& t, int maxTicks = 3000) {
+    int n = 0;
+    while (t.step == gta::sim::TutorialStep::LaneSwitch && n < maxTicks) {
+        const float steer = (((n / 30) % 2) == 0) ? -1.0f : 1.0f;
+        stepTut(t, 80.0f, steer);
+        ++n;
+    }
+    return n;
+}
+
+void testFourStepInteractiveTutorial() {
+    using gta::sim::BandLine;
+    using gta::sim::BandPhase;
+    using gta::sim::TutorialStep;
+
+    gta::sim::TutorialState tut{};
+    gta::sim::resetTutorial(tut);
+    CHECK(tut.active && tut.step == TutorialStep::LaneSwitch);
+    CHECK(tut.band.line == BandLine::Speed);
+    CHECK(tut.band.phase == BandPhase::In);
+
+    // 目標車速 = 起步車速 + 12 = 54，不再是寫死的 60
+    CHECK(std::fabs(gta::sim::kTutorialTargetSpeedKmh - (gta::sim::kPlayerStartSpeedKmh + 12.0f)) < 1e-4f);
+    CHECK(std::fabs(gta::sim::kTutorialTargetSpeedKmh - 54.0f) < 1e-4f);
+    CHECK(std::fabs(gta::sim::CarState{}.speedKmh - gta::sim::kPlayerStartSpeedKmh) < 1e-4f);
+
+    // (1) 1.1 淡入期間車速就已經 100：整段 In 都不會提前判定；淡入一結束（進 Wait 的同一步長）才轉 Ok
+    int n = 0;
+    while (tut.band.phase == BandPhase::In && n < 600) {
+        stepTut(tut, 100.0f, 0.0f);
+        ++n;
+    }
+    CHECK(tut.band.phase == BandPhase::Ok);
+    CHECK(n >= 41);
+    CHECK(n <= 44);   // 0.7 s ÷ (1/60 s) ≈ 42 個步長
+    CHECK(tut.band.line == BandLine::Speed);
+    CHECK(tut.step == TutorialStep::LaneSwitch);
+
+    // (2) 車速 53.9 在 Wait 不轉，54.0 才轉
+    gta::sim::TutorialState b{};
+    gta::sim::resetTutorial(b);
+    n = 0;
+    while (b.band.phase == BandPhase::In && n < 600) {
+        stepTut(b, 42.0f, 0.0f);
+        ++n;
+    }
+    CHECK(b.band.phase == BandPhase::Wait);
+    for (int i = 0; i < 120; ++i) {
+        stepTut(b, 53.9f, 0.0f);
+        CHECK(b.band.phase == BandPhase::Wait);
+    }
+    stepTut(b, 54.0f, 0.0f);
+    CHECK(b.band.phase == BandPhase::Ok);
+
+    // (3) 1.1 全程（In、Wait、Ok、Out、Gap）一直按 A / D：旗標不記錄，進 1.2 的那一刻也是假
+    gta::sim::TutorialState c{};
+    gta::sim::resetTutorial(c);
+    bool sawOk = false, sawOut = false, sawGap = false;
+    n = 0;
+    while (n < 3000) {
+        const float steer = (((n / 5) % 2) == 0) ? -1.0f : 1.0f;
+        gta::sim::tickTutorial(c, kTutDt);
+        if (c.band.line == BandLine::Steer) break;   // 1.2 剛開始，這一個步長的轉向還沒通知
+        gta::sim::notifyTutorialSpeed(c, 80.0f);
+        gta::sim::notifyTutorialSteer(c, steer);
+        sawOk  = sawOk  || (c.band.phase == BandPhase::Ok);
+        sawOut = sawOut || (c.band.phase == BandPhase::Out);
+        sawGap = sawGap || (c.band.phase == BandPhase::Gap);
+        CHECK(!c.steeredLeft);
+        CHECK(!c.steeredRight);
+        ++n;
+    }
+    CHECK(sawOk);
+    CHECK(sawOut);
+    CHECK(sawGap);
+    CHECK(c.band.line == BandLine::Steer);
+    CHECK(c.band.phase == BandPhase::In);
+    CHECK(!c.steeredLeft);
+    CHECK(!c.steeredRight);
+    CHECK(c.step == TutorialStep::LaneSwitch);
+
+    // (4) 1.2：只按 A 不轉；D 補上才轉 Ok。Ok、Out、Gap 全程仍是第 1 步、沒有完成橫幅；
+    //     Gap 結束的那一個步長 tickTutorial 回傳 true、進第 2 步、stepTimer 歸零
+    for (int g = 0; g < 600 && c.band.phase == BandPhase::In; ++g) stepTut(c, 80.0f, 0.0f);
+    CHECK(c.band.phase == BandPhase::Wait);
+    for (int i = 0; i < 20; ++i) stepTut(c, 80.0f, -1.0f);   // 只按 A（向左）
+    CHECK(c.steeredLeft);
+    CHECK(!c.steeredRight);
+    CHECK(c.band.phase == BandPhase::Wait);
+    stepTut(c, 80.0f, 1.0f);                                  // 再按 D（向右）
+    CHECK(c.band.phase == BandPhase::Ok);
+    bool advanced = false;
+    n = 0;
+    while (n < 600 && !advanced) {
+        advanced = stepTut(c, 80.0f, 0.0f);
+        ++n;
+        if (!advanced) {
+            CHECK(c.step == TutorialStep::LaneSwitch);
+            CHECK(c.clearSec == 0.0f);
+            CHECK(!gta::sim::hudVisibilityFor(c).speedometer);   // 1.2 轉綠、淡出、空檔期間，第 2 步的 HUD 還不出現
+            CHECK(!gta::sim::hudVisibilityFor(c).scorePanel);
+            CHECK(!gta::sim::hudVisibilityFor(c).gps);
+        }
+    }
+    CHECK(advanced);
+    CHECK(c.step == TutorialStep::DriftBoost);
+    CHECK(gta::sim::hudVisibilityFor(c).speedometer);        // 空檔結束的那一刻才一起出現
+    CHECK(c.clearedStep == TutorialStep::LaneSwitch);
+    CHECK(c.stepTimer == 0.0f);
+    CHECK(c.clearSec == 0.0f);   // 第 1 步完成不顯示「完成」橫幅
+
+    // 1.2 的 Wait 之前（In 期間）就按完 A、D：旗標照記，進 Wait 的同一步長轉 Ok
+    gta::sim::TutorialState f{};
+    gta::sim::resetTutorial(f);
+    for (int g = 0; g < 3000 && f.band.line == BandLine::Speed; ++g) {
+        gta::sim::tickTutorial(f, kTutDt);
+        if (f.band.line == BandLine::Speed) {
+            gta::sim::notifyTutorialSpeed(f, 80.0f);
+            gta::sim::notifyTutorialSteer(f, 0.0f);
+        }
+    }
+    CHECK(f.band.phase == BandPhase::In);
+    gta::sim::notifyTutorialSteer(f, -1.0f);
+    gta::sim::notifyTutorialSteer(f, 1.0f);
+    CHECK(f.steeredLeft);
+    CHECK(f.steeredRight);
+    CHECK(f.band.phase == BandPhase::In);   // 淡入還沒結束，不提前轉 Ok
+    for (int g = 0; g < 600 && f.band.phase == BandPhase::In; ++g) stepTut(f, 80.0f, 0.0f);
+    CHECK(f.band.phase == BandPhase::Ok);
+
+    // 離開第 1 步之後，車速與轉向通知都不再動橫條
+    const auto bandBefore = c.band;
+    gta::sim::notifyTutorialSpeed(c, 100.0f);
+    gta::sim::notifyTutorialSteer(c, -1.0f);
+    CHECK(c.band.phase == bandBefore.phase);
+    CHECK(c.band.line == bandBefore.line);
+
+    CHECK(gta::sim::notifyTutorialDriftBoost(c));
+    CHECK(c.step == TutorialStep::MegaphonePursuit);
+
+    CHECK(gta::sim::notifyTutorialMegaphoneHitPolice(c));
+    CHECK(c.step == TutorialStep::RedLightYield);
+
+    CHECK(gta::sim::notifyTutorialRedLightYield(c));
+    CHECK(c.step == TutorialStep::FreePractice);
+
+    // 重新開始教學會把橫條與旗標一起歸零
+    gta::sim::resetTutorial(c);
+    CHECK(c.band.line == BandLine::Speed);
+    CHECK(c.band.phase == BandPhase::In);
+    CHECK(c.band.t == 0.0f);
+    CHECK(!c.steeredLeft);
+    CHECK(!c.steeredRight);
+}
+
+// C4：第 2 到 4 步完成時先顯示「完成」橫幅（clearSec 倒數），之後才換下一步說明；第 1 步完成不設橫幅
 void testTutorialClearBanner() {
     gta::sim::TutorialState tut{};
     gta::sim::resetTutorial(tut);
     CHECK(tut.clearSec == 0.0f);
 
-    gta::sim::notifyTutorialSpeed(tut, 80.0f);
-    CHECK(gta::sim::notifyTutorialSteer(tut, -1.0f) == false);
-    CHECK(gta::sim::notifyTutorialSteer(tut, 1.0f));
+    const int ticks = runStep1ToEnd(tut);
+    CHECK(ticks < 3000);
     CHECK(tut.step == gta::sim::TutorialStep::DriftBoost);
     CHECK(tut.clearedStep == gta::sim::TutorialStep::LaneSwitch);
-    CHECK(tut.clearSec == gta::sim::kTutorialClearSec);
-    CHECK(gta::sim::getTutorialClearedLabel(tut.clearedStep) == "教學 1/4 完成！");
+    CHECK(tut.clearSec == 0.0f);
+    CHECK(gta::sim::getTutorialClearedLabel(gta::sim::TutorialStep::LaneSwitch).empty());
 
-    // 倒數：半途仍大於 0，累計超過後停在 0，不會變負
+    // 第 2 步完成：橫幅倒數，半途仍大於 0，累計超過後停在 0，不會變負
+    CHECK(gta::sim::notifyTutorialDriftBoost(tut));
+    CHECK(tut.clearedStep == gta::sim::TutorialStep::DriftBoost);
+    CHECK(tut.clearSec == gta::sim::kTutorialClearSec);
+    CHECK(tut.stepTimer == 0.0f);
+    CHECK(gta::sim::getTutorialClearedLabel(tut.clearedStep) == "教學 2/4 完成！");
     gta::sim::tickTutorial(tut, gta::sim::kTutorialClearSec * 0.5f);
     CHECK(tut.clearSec > 0.0f);
     CHECK(tut.clearSec < gta::sim::kTutorialClearSec);
@@ -258,10 +396,9 @@ void testTutorialClearBanner() {
     CHECK(tut.stepTimer > gta::sim::kTutorialClearSec);
 
     // 每一步完成都會重新開始倒數，且記住被完成的是哪一步
-    CHECK(gta::sim::notifyTutorialDriftBoost(tut));
-    CHECK(tut.clearedStep == gta::sim::TutorialStep::DriftBoost);
+    CHECK(gta::sim::notifyTutorialMegaphoneHitPolice(tut));
+    CHECK(tut.clearedStep == gta::sim::TutorialStep::MegaphonePursuit);
     CHECK(tut.clearSec == gta::sim::kTutorialClearSec);
-    CHECK(tut.stepTimer == 0.0f);
 
     // 重新開始教學（resetTutorial）會清掉完成橫幅
     gta::sim::resetTutorial(tut);
@@ -285,26 +422,31 @@ void testTutorialHudVisibility() {
     gta::sim::TutorialState tut{};
     gta::sim::resetTutorial(tut);
 
-    // 1/4 加速與換道：只有速度表與分數
+    // 1/4 加速與換道：五項全部隱藏（畫面上只有中央橫條與 [Esc] 標籤），也沒有任何「新出現」
     auto v = gta::sim::hudVisibilityFor(tut);
-    CHECK(v.speedometer);
-    CHECK(v.scorePanel);
+    CHECK(!v.speedometer);
+    CHECK(!v.scorePanel);
     CHECK(!v.gps);
     CHECK(!v.statusPanel);
     CHECK(!v.pursuitRadar);
-    CHECK(countVisible(gta::sim::hudNewlyUnlocked(tut)) == 2);
+    CHECK(countVisible(v) == 0);
+    CHECK(countVisible(gta::sim::hudNewlyUnlocked(tut)) == 0);
 
-    // 2/4 飄移：+ GPS
-    gta::sim::notifyTutorialSpeed(tut, 80.0f);
-    CHECK(gta::sim::notifyTutorialSteer(tut, -1.0f) == false);
-    CHECK(gta::sim::notifyTutorialSteer(tut, 1.0f));
+    // 2/4 飄移：速度表、分數、GPS 一起出現（第 1 步由橫條跑完才進來）
+    CHECK(runStep1ToEnd(tut) < 3000);
+    CHECK(tut.step == TutorialStep::DriftBoost);
     v = gta::sim::hudVisibilityFor(tut);
+    CHECK(v.speedometer);
+    CHECK(v.scorePanel);
     CHECK(v.gps);
     CHECK(!v.statusPanel);
+    CHECK(!v.pursuitRadar);
     CHECK(countVisible(v) == 3);
     auto fresh = gta::sim::hudNewlyUnlocked(tut);
+    CHECK(fresh.speedometer);
+    CHECK(fresh.scorePanel);
     CHECK(fresh.gps);
-    CHECK(countVisible(fresh) == 1);
+    CHECK(countVisible(fresh) == 3);
 
     // 3/4 大聲公：+ 狀態欄、追捕雷達
     CHECK(gta::sim::notifyTutorialDriftBoost(tut));
@@ -334,18 +476,495 @@ void testTutorialHudVisibility() {
     }
     CHECK(total == 5);
 
-    // 重新開始教學會回到第 1 步的可見狀態
+    // 重新開始教學會回到第 1 步的可見狀態（全部隱藏）
     gta::sim::resetTutorial(tut);
-    CHECK(countVisible(gta::sim::hudVisibilityFor(tut)) == 2);
+    CHECK(countVisible(gta::sim::hudVisibilityFor(tut)) == 0);
 
-    // 解鎖說明只在有新元件的步驟出現
-    CHECK(!gta::sim::getHudUnlockNote(TutorialStep::DriftBoost).empty());
+    // 解鎖說明掛在「上一步完成」橫幅上：第 1 步沒有完成橫幅，進第 2 步不出說明；進第 3 步（狀態欄、追捕圓圈）才有
+    CHECK(gta::sim::getHudUnlockNote(TutorialStep::DriftBoost).empty());
     CHECK(!gta::sim::getHudUnlockNote(TutorialStep::MegaphonePursuit).empty());
     CHECK(gta::sim::getHudUnlockNote(TutorialStep::LaneSwitch).empty());
     CHECK(gta::sim::getHudUnlockNote(TutorialStep::RedLightYield).empty());
 }
 
 bool nearf(float a, float b, float eps = 1e-3f) { return std::fabs(a - b) <= eps; }
+
+// V2-1a：事件 log 佇列
+void testEventLogQueue() {
+    using namespace gta::sim;
+    EventLog log;
+    for (int i = 0; i < 6; ++i) logPush(log, LogKind::Info, "事件" + std::to_string(i));
+    CHECK(log.rows.size() == kLogMaxRows);
+    CHECK(log.rows.front().text == "事件1");   // 第 6 筆進來，最舊的被擠掉
+    CHECK(log.rows.back().text == "事件5");
+
+    // 小標最多 3 個，多的被截掉
+    logPush(log, LogKind::Loss, "撞上公車",
+            {{"耐久 -1", LogTagTone::Red}, {"-$1200", LogTagTone::Orange}, {"a", LogTagTone::Grey}, {"b", LogTagTone::Grey}});
+    CHECK(log.rows.back().tags.size() == kLogMaxTags);
+    CHECK(log.rows.back().kind == LogKind::Loss);
+    CHECK(log.rows.back().tags[0].text == "耐久 -1");
+    CHECK(log.rows.back().tags[1].tone == LogTagTone::Orange);
+
+    // 存活 4.5 秒、最後 0.6 秒淡出
+    EventLog l2;
+    logPush(l2, LogKind::Gain, "擦彈 x2", {{"+300", LogTagTone::Gold}});
+    logTick(l2, 3.8f);
+    CHECK(l2.rows.size() == 1);
+    CHECK(nearf(logRowAlpha(l2.rows[0]), 1.0f));          // 淡出還沒開始（3.9 s 才開始）
+    logTick(l2, 0.4f);                                      // 4.2 s
+    const float a42 = logRowAlpha(l2.rows[0]);
+    CHECK(a42 < 1.0f);
+    CHECK(a42 > 0.0f);
+    CHECK(nearf(a42, 0.5f, 0.01f));
+    logTick(l2, 0.29f);                                     // 4.49 s：還在
+    CHECK(l2.rows.size() == 1);
+    logTick(l2, 0.02f);                                     // 4.51 s：移除
+    CHECK(l2.rows.empty());
+
+    // 各行的存活時間各算各的
+    EventLog l3;
+    logPush(l3, LogKind::Info, "A");
+    logTick(l3, 3.0f);
+    logPush(l3, LogKind::Shield, "B");
+    logTick(l3, 1.6f);   // A 4.6 s 移除、B 1.6 s 保留
+    CHECK(l3.rows.size() == 1);
+    CHECK(l3.rows[0].text == "B");
+
+    logClear(l3);
+    CHECK(l3.rows.empty());
+}
+
+// V2-1b：追捕圓圈的方位角與距離分級
+void testPursuitBearingAndTier() {
+    using namespace gta::sim;
+    PursuitState p{};
+    p.active = true;
+    // carLaneX 固定 0，policeLaneX 就是橫向差；階段照距離設（與 stepPursuit 的門檻一致）
+    auto bearing = [&](float d, float lat) {
+        p.distanceBehindM = d;
+        p.policeLaneX     = lat;
+        p.phase = (d <= 0.0f) ? PursuitPhase::Intercepting
+                : (d <= 8.0f) ? PursuitPhase::Overtaking
+                              : PursuitPhase::Chasing;
+        return pursuitBearingDeg(p, 0.0f);
+    };
+
+    // 後方逼近：正下方，隨橫向最多偏 ±30°
+    CHECK(nearf(bearing(30.0f, 0.0f), 180.0f, 0.01f));
+    CHECK(nearf(bearing(30.0f, 0.7f), 166.0f, 0.01f));
+    CHECK(nearf(bearing(30.0f, -0.7f), 194.0f, 0.01f));
+    CHECK(nearf(bearing(30.0f, 3.0f), 150.0f, 0.01f));
+    CHECK(nearf(bearing(30.0f, -3.0f), 210.0f, 0.01f));
+
+    // 並排超車：從正下方轉向校警所在的那一側
+    CHECK(nearf(bearing(4.0f, -1.05f), 225.0f, 0.01f));    // 校警在左：左下
+    CHECK(nearf(bearing(4.0f, 1.05f), 135.0f, 0.01f));     // 校警在右：右下
+    CHECK(nearf(bearing(7.9f, -1.05f), 181.125f, 0.01f));
+    CHECK(nearf(bearing(0.5f, 1.05f), 95.625f, 0.01f));    // 接近 0 m：右側
+    CHECK(nearf(bearing(0.5f, -1.05f), 264.375f, 0.01f));  // 左側
+
+    // 8 m 前後連續（橫向 0）：7.9 m 與 8.1 m 差不到 2°
+    CHECK(std::fabs(bearing(7.9f, 0.0f) - bearing(8.1f, 0.0f)) < 2.0f);
+
+    // 切入攔截：正上方（階段是 Intercepting，或距離已不到 0.2 m）
+    CHECK(nearf(bearing(0.1f, 0.0f), 0.0f, 0.01f));
+    CHECK(nearf(bearing(0.0f, 0.0f), 0.0f, 0.01f));
+
+    // 距離分級邊界：20.0 在中間級（8 到 20 m）、8.0 在最近級
+    CHECK(pursuitCloseTier(36.0f) == 0);
+    CHECK(pursuitCloseTier(20.01f) == 0);
+    CHECK(pursuitCloseTier(20.0f) == 1);
+    CHECK(pursuitCloseTier(12.0f) == 1);
+    CHECK(pursuitCloseTier(8.01f) == 1);
+    CHECK(pursuitCloseTier(8.0f) == 2);
+    CHECK(pursuitCloseTier(0.0f) == 2);
+}
+
+// V2-6：圓圈三角形轉動用的角度函式
+void testBearingEase() {
+    using namespace gta::sim;
+    CHECK(nearf(wrapDeg360(-10.0f), 350.0f, 0.001f));
+    CHECK(nearf(wrapDeg360(370.0f), 10.0f, 0.001f));
+    CHECK(nearf(wrapDeg360(360.0f), 0.0f, 0.001f));
+
+    // 最短角差：350° → 10° 是順時針 +20°、10° → 350° 是 -20°；剛好差 180° 時回傳 -180
+    CHECK(nearf(shortestAngleDiffDeg(350.0f, 10.0f), 20.0f, 0.001f));
+    CHECK(nearf(shortestAngleDiffDeg(10.0f, 350.0f), -20.0f, 0.001f));
+    CHECK(nearf(shortestAngleDiffDeg(180.0f, 90.0f), -90.0f, 0.001f));
+    CHECK(nearf(shortestAngleDiffDeg(0.0f, 180.0f), -180.0f, 0.001f));
+
+    // 一個步長（1/60 s）走 1 - exp(-14/60) 約 20.8% 的差；跨 0° 走短邊
+    const float step = easeBearingDeg(180.0f, 90.0f, 1.0f / 60.0f);
+    CHECK(nearf(step, 180.0f - 90.0f * (1.0f - std::exp(-14.0f / 60.0f)), 0.01f));
+    CHECK(step < 180.0f);
+    CHECK(step > 90.0f);
+    const float across = easeBearingDeg(350.0f, 10.0f, 1.0f / 60.0f);
+    CHECK(across > 350.0f || across < 10.0f);                     // 往 0° 方向，不是倒著繞 340°
+    CHECK(std::fabs(shortestAngleDiffDeg(350.0f, across)) < 20.0f);
+
+    // 約 0.1 秒後追上 75% 以上（1 - exp(-1.4) ≈ 75.3%）；0.5 秒後幾乎重合；dt = 0 不動
+    float th = 180.0f;
+    for (int i = 0; i < 6; ++i) th = easeBearingDeg(th, 0.0f, 1.0f / 60.0f);
+    CHECK(std::fabs(shortestAngleDiffDeg(th, 0.0f)) < 180.0f * 0.25f + 1.0f);
+    for (int i = 0; i < 30; ++i) th = easeBearingDeg(th, 0.0f, 1.0f / 60.0f);
+    CHECK(std::fabs(shortestAngleDiffDeg(th, 0.0f)) < 1.0f);
+    CHECK(nearf(easeBearingDeg(123.0f, 45.0f, 0.0f), 123.0f, 0.001f));
+}
+
+// V2-1d：血條格數（紅 3 固定、綠 0 到 3，綠先消失）
+void testHpSlots() {
+    using namespace gta::sim;
+    RunStats s{};
+    s.hp     = 3;
+    s.shield = 2;
+    auto h = hpSlots(s);
+    CHECK(h.redLit == 3);
+    CHECK(h.greenLit == 2);
+    CHECK(h.remainingHits == 5);
+
+    // 連撞：綠格先消失，綠格用完才扣紅格
+    resolveHardImpact(s);
+    h = hpSlots(s);
+    CHECK(h.greenLit == 1);
+    CHECK(h.redLit == 3);
+    resolveHardImpact(s);
+    h = hpSlots(s);
+    CHECK(h.greenLit == 0);
+    CHECK(h.redLit == 3);
+    CHECK(h.remainingHits == 3);
+    resolveHardImpact(s);
+    h = hpSlots(s);
+    CHECK(h.greenLit == 0);
+    CHECK(h.redLit == 2);
+    CHECK(h.remainingHits == 2);
+
+    // 超過上限的輸入夾在 3 格，不足 0 的夾在 0 格
+    s.shield = 4;
+    s.hp     = 0;
+    h = hpSlots(s);
+    CHECK(h.greenLit == 3);
+    CHECK(h.redLit == 0);
+    s.shield = -1;
+    s.hp     = 7;
+    h = hpSlots(s);
+    CHECK(h.greenLit == 0);
+    CHECK(h.redLit == 3);
+}
+
+// V2-3：放開飄移時的加速量與校警退距（事件 log、飄移條效果字都讀這兩個函式）
+void testDriftReleaseValues() {
+    using gta::sim::DriftTier;
+    CHECK(nearf(gta::sim::driftReleaseSpeedBonusKmh(DriftTier::None), 0.0f));
+    CHECK(nearf(gta::sim::driftReleaseSpeedBonusKmh(DriftTier::Blue), 12.0f));
+    CHECK(nearf(gta::sim::driftReleaseSpeedBonusKmh(DriftTier::Orange), 18.0f));
+    CHECK(nearf(gta::sim::driftReleaseSpeedBonusKmh(DriftTier::Pink), 28.0f));
+    CHECK(nearf(gta::sim::driftReleasePushBackM(DriftTier::None), 0.0f));
+    CHECK(nearf(gta::sim::driftReleasePushBackM(DriftTier::Blue), 6.0f));
+    CHECK(nearf(gta::sim::driftReleasePushBackM(DriftTier::Orange), 9.5f));
+    CHECK(nearf(gta::sim::driftReleasePushBackM(DriftTier::Pink), 14.0f));
+
+    // 函式的值就是物理真的加的值：三階各放開一次，車速增量與函式一致（dt 取很小，排除其他加減速）
+    for (auto tier : {DriftTier::Blue, DriftTier::Orange, DriftTier::Pink}) {
+        gta::config::PhysicsConfig cfg;
+        gta::sim::CarState car;
+        car.speedKmh   = 50.0f;
+        car.driftTier  = tier;
+        car.driftTimer = 2.0f;
+        const gta::sim::CarInput idle{0.0f, false, false, false};
+        const auto res = gta::sim::stepCarPhysics(car, idle, cfg, 0.0f, 0.0001f);
+        CHECK(res.releasedBoost == tier);
+        CHECK(std::fabs(car.speedKmh - (50.0f + gta::sim::driftReleaseSpeedBonusKmh(tier))) < 0.5f);
+    }
+}
+
+// V2-4：飄移條的幾何、填滿程度、淡出與效果字
+void testDriftBar() {
+    using namespace gta::sim;
+    gta::config::PhysicsConfig cfg;   // 預設門檻 0.40 / 0.90 / 1.40
+    const float t1 = cfg.drift.tier1BlueSec, t2 = cfg.drift.tier2OrangeSec, t3 = cfg.drift.tier3PinkSec;
+
+    // 三段寬度正比於各階所需秒數（0.40 : 0.50 : 0.50），含兩個 2 px 間隙總寬 200
+    const auto g = driftBarGeometry(t1, t2, t3);
+    CHECK(nearf(g.w[0] + g.w[1] + g.w[2] + 2.0f * kDriftBarGapPx, kDriftBarWidthPx, 0.01f));
+    CHECK(nearf(g.w[0] / g.w[1], 0.40f / 0.50f, 0.001f));
+    CHECK(nearf(g.w[1], g.w[2], 0.001f));
+    CHECK(nearf(g.x[0], 0.0f));
+    CHECK(nearf(g.x[1], g.w[0] + kDriftBarGapPx, 0.001f));
+    CHECK(nearf(g.x[2] + g.w[2], kDriftBarWidthPx, 0.01f));   // 最後一段貼齊右緣
+
+    // 門檻改了，條自己重新分段，總寬不變
+    const auto g2 = driftBarGeometry(0.55f, 1.25f, 2.0f);
+    CHECK(nearf(g2.w[0] + g2.w[1] + g2.w[2] + 2.0f * kDriftBarGapPx, kDriftBarWidthPx, 0.01f));
+    CHECK(nearf(g2.w[0] / g2.w[1], 0.55f / 0.70f, 0.001f));
+
+    // 各段填滿：0.2 s 藍段一半；0.4 s 藍段滿、橘段空；0.65 s 橘段一半；1.4 s 以上全滿
+    CHECK(nearf(driftBarSegmentFill(t1, t2, t3, 0.2f, 0), 0.5f, 0.001f));
+    CHECK(nearf(driftBarSegmentFill(t1, t2, t3, 0.2f, 1), 0.0f));
+    CHECK(nearf(driftBarSegmentFill(t1, t2, t3, 0.4f, 0), 1.0f));
+    CHECK(nearf(driftBarSegmentFill(t1, t2, t3, 0.4f, 1), 0.0f));
+    CHECK(nearf(driftBarSegmentFill(t1, t2, t3, 0.65f, 1), 0.5f, 0.001f));
+    CHECK(nearf(driftBarSegmentFill(t1, t2, t3, 0.65f, 2), 0.0f));
+    CHECK(nearf(driftBarSegmentFill(t1, t2, t3, 1.15f, 2), 0.5f, 0.001f));
+    CHECK(nearf(driftBarSegmentFill(t1, t2, t3, 5.0f, 2), 1.0f));
+
+    // 顯示狀態：集氣中 alpha 為 1 並記下進度與階；放開後淡出 0.12 s，淡出期間仍顯示最後的進度與階
+    DriftBarAnim a{};
+    CHECK(a.alpha == 0.0f);
+    driftBarTick(a, 0.7f, DriftTier::Orange, 1.0f / 60.0f);
+    CHECK(nearf(a.alpha, 1.0f));
+    CHECK(nearf(a.shownTimer, 0.7f));
+    CHECK(a.shownTier == DriftTier::Orange);
+    driftBarTick(a, 0.0f, DriftTier::None, 0.06f);   // 放開：driftTimer 被物理歸零
+    CHECK(nearf(a.alpha, 0.5f, 0.01f));
+    CHECK(nearf(a.shownTimer, 0.7f));                 // 淡出期間進度不變
+    CHECK(a.shownTier == DriftTier::Orange);
+    driftBarTick(a, 0.0f, DriftTier::None, 0.07f);
+    CHECK(a.alpha == 0.0f);
+    driftBarReset(a);
+    CHECK(a.alpha == 0.0f);
+    CHECK(a.shownTimer == 0.0f);
+
+    // 效果字：數字取自 driftRelease* 函式；沒有校警追捕就不寫「校警退」
+    CHECK(driftBarEffectText(DriftTier::None, true) == "繼續按住集氣");
+    CHECK(driftBarEffectText(DriftTier::Blue, true) == "放開：+12 km/h  校警退 6 m");
+    CHECK(driftBarEffectText(DriftTier::Orange, true) == "放開：+18 km/h  校警退 9.5 m");
+    CHECK(driftBarEffectText(DriftTier::Pink, true) == "放開：+28 km/h  校警退 14 m");
+    CHECK(driftBarEffectText(DriftTier::Pink, false) == "放開：+28 km/h");
+
+    // 位置：以車的畫面 x 為中心；左緣不小於 16、右緣不超過 1076
+    CHECK(nearf(driftBarLeftX(760.0f, 16.0f, 1076.0f), 660.0f));
+    CHECK(nearf(driftBarLeftX(1050.0f, 16.0f, 1076.0f), 876.0f));   // 右緣被夾在 1076
+    CHECK(nearf(driftBarLeftX(40.0f, 16.0f, 1076.0f), 16.0f));      // 左緣被夾在 16
+}
+
+// V2-5：GPS 進度條與雷達的座標換算
+void testGpsLayout() {
+    using namespace gta::sim;
+
+    // 進度：0.0、中間、超過終點都夾在 0 到 1；目標距離為 0 時不除以零
+    CHECK(nearf(gpsProgress(0.0f, 450.0f), 0.0f));
+    CHECK(nearf(gpsProgress(160.0f, 450.0f), 160.0f / 450.0f));
+    CHECK(nearf(gpsProgress(500.0f, 450.0f), 1.0f));
+    CHECK(nearf(gpsProgress(-5.0f, 450.0f), 0.0f));
+    CHECK(gpsProgress(10.0f, 0.0f) <= 1.0f);
+
+    // 藍點 x：起點 36、終點 364、160/450 處約 152.6
+    CHECK(nearf(gpsTrackCarX(0.0f), 36.0f));
+    CHECK(nearf(gpsTrackCarX(1.0f), 364.0f));
+    CHECK(nearf(gpsTrackCarX(gpsProgress(160.0f, 450.0f)), 36.0f + 160.0f / 450.0f * 328.0f, 0.01f));
+    CHECK(nearf(gpsTrackCarX(gpsProgress(160.0f, 450.0f)), 152.6f, 0.1f));
+
+    // 前方 56 m 括弧線：56 / 450 × 328 = 40.8 px；接近終點時不超出終點（x = 364）
+    CHECK(nearf(gpsLookAheadLenPx(0.3556f, 450.0f), 56.0f / 450.0f * 328.0f, 0.01f));
+    CHECK(nearf(gpsLookAheadLenPx(0.95f, 450.0f), 364.0f - gpsTrackCarX(0.95f), 0.01f));
+    CHECK(gpsLookAheadLenPx(0.95f, 450.0f) < 40.8f);
+    CHECK(nearf(gpsLookAheadLenPx(1.0f, 450.0f), 0.0f, 0.001f));
+
+    // 障礙小色點：與藍點相距 zRel / 目標距離 × 軌道長
+    const float p = gpsProgress(160.0f, 450.0f);
+    CHECK(nearf(gpsObstacleTickX(p, 0.0f, 450.0f), gpsTrackCarX(p)));
+    CHECK(nearf(gpsObstacleTickX(p, 56.0f, 450.0f) - gpsTrackCarX(p), 56.0f / 450.0f * 328.0f, 0.01f));
+
+    // 雷達：laneX -2 與 +2 在繪圖區兩端，0 在中間；zRel 0 在玩家列（y = 410）、56 m 在最上方（y = 52）
+    CHECK(nearf(gpsRadarX(-2.0f), 12.0f));
+    CHECK(nearf(gpsRadarX(2.0f), 168.0f));
+    CHECK(nearf(gpsRadarX(0.0f), 90.0f));
+    CHECK(nearf(gpsRadarX(0.5f), 12.0f + 2.5f / 4.0f * 156.0f, 0.001f));
+    CHECK(nearf(gpsRadarY(0.0f), 410.0f));
+    CHECK(nearf(gpsRadarY(56.0f), 52.0f));
+    CHECK(nearf(gpsRadarY(28.0f), 231.0f));
+    CHECK(nearf(gpsRadarPlayerY(), 410.0f));
+    CHECK(gpsRadarY(56.0f) >= kGpsRadarSY);                        // 最遠的點仍在繪圖區內
+    CHECK(gpsRadarPlayerY() <= kGpsRadarSY + kGpsRadarSH);
+}
+
+// V2-2：血條動態（被扣的格閃白、面板抖動、邊緣紅暈、撿到護盾的金色外框）
+void testHpBarAnim() {
+    using namespace gta::sim;
+
+    // 亮格靠右填：綠 1 → 只有第 2 格亮；紅 3 → 第 3 到 5 格都亮；綠 0、紅 2 → 第 3 格暗、第 4 與 5 格亮
+    HpSlots s{};
+    s.greenLit = 1;
+    s.redLit   = 3;
+    CHECK(!hpBarSlotLit(s, 0));
+    CHECK(!hpBarSlotLit(s, 1));
+    CHECK(hpBarSlotLit(s, 2));
+    CHECK(hpBarSlotLit(s, 3));
+    CHECK(hpBarSlotLit(s, 5));
+    s.greenLit = 0;
+    s.redLit   = 2;
+    CHECK(!hpBarSlotLit(s, 2));
+    CHECK(!hpBarSlotLit(s, 3));
+    CHECK(hpBarSlotLit(s, 4));
+    CHECK(hpBarSlotLit(s, 5));
+
+    // 第一次觀察只記起點，不觸發任何動態
+    RunStats rs{};
+    rs.hp     = 3;
+    rs.shield = 1;
+    HpBarAnim anim{};
+    hpBarObserve(anim, hpSlots(rs));
+    CHECK(anim.primed);
+    CHECK(anim.flashSlot == -1);
+    CHECK(anim.shakeSec == 0.0f);
+    CHECK(anim.edgeSec == 0.0f);
+
+    // 硬撞：先扣護盾。被扣的是綠區最右邊那格（第 2 格），同時抖動與邊緣紅暈
+    resolveHardImpact(rs);
+    hpBarObserve(anim, hpSlots(rs));
+    CHECK(anim.flashSlot == 2);
+    CHECK(nearf(anim.flashSec, kHpFlashSec));
+    CHECK(nearf(anim.shakeSec, kPanelShakeSec));
+    CHECK(nearf(hpEdgeFlashAlpha(anim), 1.0f));
+
+    // 時間過了：閃白在 0.17 秒後結束，抖動 0.28 秒後結束，紅暈 0.26 秒後結束
+    hpBarTick(anim, 0.10f);
+    CHECK(anim.flashSlot == 2);
+    hpBarTick(anim, 0.08f);
+    CHECK(anim.flashSlot == -1);
+    CHECK(anim.shakeSec > 0.0f);
+    hpBarTick(anim, 0.12f);
+    CHECK(anim.shakeSec == 0.0f);
+    CHECK(hpEdgeFlashAlpha(anim) == 0.0f);
+
+    // 護盾沒了，再撞：扣紅區最左邊的亮格（紅 3 → 第 3 格），再撞一次是第 4 格
+    resolveHardImpact(rs);
+    hpBarObserve(anim, hpSlots(rs));
+    CHECK(anim.flashSlot == 3);
+    resolveHardImpact(rs);
+    hpBarObserve(anim, hpSlots(rs));
+    CHECK(anim.flashSlot == 4);
+
+    // 撿到護盾：新亮起的是綠區最左邊那格；沒有受傷動態
+    hpBarTick(anim, 1.0f);
+    RunStats rs2{};
+    rs2.hp     = 3;
+    rs2.shield = 0;
+    HpBarAnim a2{};
+    hpBarObserve(a2, hpSlots(rs2));
+    rs2.shield = 1;
+    hpBarObserve(a2, hpSlots(rs2));
+    CHECK(a2.gainSlot == 2);
+    CHECK(a2.flashSlot == -1);
+    CHECK(a2.shakeSec == 0.0f);
+    CHECK(nearf(hpGainPulseProgress(a2), 0.0f));
+    hpBarTick(a2, 0.3f);
+    CHECK(nearf(hpGainPulseProgress(a2), 0.4f, 0.01f));   // 第一輪 0.75 秒的 0.3 秒處
+    hpBarTick(a2, 0.6f);                                    // 0.9 秒：第二輪的 0.15 秒處
+    CHECK(nearf(hpGainPulseProgress(a2), 0.2f, 0.01f));
+    hpBarTick(a2, 0.7f);                                    // 1.6 秒 > 1.5：結束
+    CHECK(a2.gainSlot == -1);
+    CHECK(hpGainPulseProgress(a2) < 0.0f);
+    rs2.shield = 2;
+    hpBarObserve(a2, hpSlots(rs2));
+    CHECK(a2.gainSlot == 1);
+
+    // 面板抖動位移：起點與終點為 0，20% 處 -7、40% 處 +6，整段都在 ±7 px 內
+    HpBarAnim sh{};
+    sh.shakeSec = kPanelShakeSec;
+    CHECK(nearf(hpPanelShakeOffsetPx(sh), 0.0f, 0.01f));   // 起點（shakeSec 滿）是 0
+    sh.shakeSec = kPanelShakeSec * 0.8f;
+    CHECK(nearf(hpPanelShakeOffsetPx(sh), -7.0f, 0.05f));
+    sh.shakeSec = kPanelShakeSec * 0.6f;
+    CHECK(nearf(hpPanelShakeOffsetPx(sh), 6.0f, 0.05f));
+    sh.shakeSec = 0.0f;
+    CHECK(hpPanelShakeOffsetPx(sh) == 0.0f);
+    float maxAbs = 0.0f;
+    for (int i = 0; i <= 280; ++i) {
+        sh.shakeSec = kPanelShakeSec * (1.0f - static_cast<float>(i) / 280.0f);
+        maxAbs = std::max(maxAbs, std::fabs(hpPanelShakeOffsetPx(sh)));
+    }
+    CHECK(maxAbs <= 7.001f);
+    CHECK(maxAbs >= 6.9f);
+
+    // 重開：hpBarReset 後第一次觀察不觸發（上一局的狀態不會造成誤閃）
+    hpBarReset(a2);
+    RunStats fresh{};
+    hpBarObserve(a2, hpSlots(fresh));
+    CHECK(a2.flashSlot == -1);
+    CHECK(a2.gainSlot == -1);
+
+    // 「可撞 N 次」的文字分級
+    HpSlots n{};
+    n.remainingHits = 5;
+    CHECK(hpNeedLevel(n) == 0);
+    n.remainingHits = 2;
+    CHECK(hpNeedLevel(n) == 0);
+    n.remainingHits = 1;
+    CHECK(hpNeedLevel(n) == 1);
+    n.remainingHits = 0;
+    CHECK(hpNeedLevel(n) == 2);
+}
+
+// V2-1c：教學第 1 步橫條的時間軸（固定 dt 推進，十個階段依序出現，各階段秒數落在參數值 ± 一個步長）
+void testTutorialBandTimeline() {
+    using namespace gta::sim;
+
+    // 不透明度曲線
+    TutorialBand tb{};
+    tb.phase = BandPhase::In;   tb.t = 0.0f;                   CHECK(nearf(tutorialBandAlpha(tb), 0.0f));
+    tb.t = kBandFadeInSec * 0.5f;                                CHECK(nearf(tutorialBandAlpha(tb), 0.5f));
+    tb.phase = BandPhase::Wait; tb.t = 3.0f;                   CHECK(nearf(tutorialBandAlpha(tb), 1.0f));
+    tb.phase = BandPhase::Ok;                                    CHECK(nearf(tutorialBandAlpha(tb), 1.0f));
+    tb.phase = BandPhase::Out;  tb.t = kBandFadeOutSec * 0.5f; CHECK(nearf(tutorialBandAlpha(tb), 0.5f));
+    tb.phase = BandPhase::Gap;  tb.t = 0.1f;                   CHECK(nearf(tutorialBandAlpha(tb), 0.0f));
+
+    TutorialState t{};
+    resetTutorial(t);
+    struct Seg { BandLine line; BandPhase phase; int ticks; };
+    std::vector<Seg> segs;
+    int waitTicks = 0;   // 1.2 的 Wait 已經過幾個步長
+    int n = 0;
+    bool advanced = false;
+    while (n < 4000 && !advanced) {
+        // 1.1：前 1.2 s 車速 42（達不到），之後 80；1.2：Wait 之後等 0.5 s 按 A、再等 0.3 s 按 D
+        const float speed = (n < 72) ? 42.0f : 80.0f;
+        float steer = 0.0f;
+        if (t.band.line == BandLine::Steer && t.band.phase == BandPhase::Wait) {
+            if (waitTicks >= 30 && waitTicks < 40) steer = -1.0f;
+            if (waitTicks >= 48 && waitTicks < 58) steer = 1.0f;
+            ++waitTicks;
+        }
+        advanced = stepTut(t, speed, steer);
+        ++n;
+        if (advanced) break;
+        if (segs.empty() || segs.back().line != t.band.line || segs.back().phase != t.band.phase) {
+            segs.push_back({t.band.line, t.band.phase, 0});
+        }
+        segs.back().ticks += 1;
+    }
+    CHECK(advanced);
+    CHECK(t.step == TutorialStep::DriftBoost);
+    CHECK(segs.size() == 10);
+    if (segs.size() == 10) segs.back().ticks += 1;   // 進第 2 步的那一個步長補回 Gap
+
+    const BandLine S = BandLine::Speed, T = BandLine::Steer;
+    const BandPhase seqPhase[10] = {BandPhase::In, BandPhase::Wait, BandPhase::Ok, BandPhase::Out, BandPhase::Gap,
+                                    BandPhase::In, BandPhase::Wait, BandPhase::Ok, BandPhase::Out, BandPhase::Gap};
+    const BandLine seqLine[10] = {S, S, S, S, S, T, T, T, T, T};
+    if (segs.size() == 10) {
+        for (int i = 0; i < 10; ++i) {
+            CHECK(segs[i].line == seqLine[i]);
+            CHECK(segs[i].phase == seqPhase[i]);
+        }
+        const float sec = kTutDt;
+        // 有固定秒數的階段：In 0.7、Ok 0.85、Out 0.4、Gap 0.4
+        CHECK(std::fabs(segs[0].ticks * sec - kBandFadeInSec) <= sec * 1.5f);
+        CHECK(std::fabs(segs[2].ticks * sec - kBandHoldSec) <= sec * 1.5f);
+        CHECK(std::fabs(segs[3].ticks * sec - kBandFadeOutSec) <= sec * 1.5f);
+        CHECK(std::fabs(segs[4].ticks * sec - kBandGapSec) <= sec * 1.5f);
+        CHECK(std::fabs(segs[5].ticks * sec - kBandFadeInSec) <= sec * 1.5f);
+        CHECK(std::fabs(segs[7].ticks * sec - kBandHoldSec) <= sec * 1.5f);
+        CHECK(std::fabs(segs[8].ticks * sec - kBandFadeOutSec) <= sec * 1.5f);
+        CHECK(std::fabs(segs[9].ticks * sec - kBandGapSec) <= sec * 1.5f);
+        // 等玩家的階段：1.1 在第 72 步車速才夠（Wait 從第 ~42 步起）；1.2 在 D 按下時才轉 Ok
+        CHECK(segs[1].ticks >= 29);
+        CHECK(segs[1].ticks <= 31);
+        CHECK(segs[6].ticks >= 48);
+        CHECK(segs[6].ticks <= 50);
+    }
+}
 
 // B1：分數跳字的生命週期、疊放與彈跳倍率
 void testScorePopups() {
@@ -513,6 +1132,15 @@ TEST_CASE("C1 Track boundary continuity & OutRun per-strip LUT") { testC1TrackCo
 TEST_CASE("4-Step Interactive Tutorial progression") { testFourStepInteractiveTutorial(); }
 TEST_CASE("Tutorial step-clear banner countdown (C4)") { testTutorialClearBanner(); }
 TEST_CASE("Tutorial HUD elements unlock step by step (C5)") { testTutorialHudVisibility(); }
+TEST_CASE("Event log queue: max rows, tags, lifetime and fade (V2-1a)") { testEventLogQueue(); }
+TEST_CASE("Pursuit ring bearing and distance tiers (V2-1b)") { testPursuitBearingAndTier(); }
+TEST_CASE("HP bar slots: red fixed, green first (V2-1d)") { testHpSlots(); }
+TEST_CASE("HP bar animation: flash, shake, edge glow, shield pulse (V2-2)") { testHpBarAnim(); }
+TEST_CASE("Drift release speed bonus and police push-back values (V2-3)") { testDriftReleaseValues(); }
+TEST_CASE("Drift charge bar: geometry, fill, fade and effect text (V2-4)") { testDriftBar(); }
+TEST_CASE("GPS progress bar and radar coordinate mapping (V2-5)") { testGpsLayout(); }
+TEST_CASE("Pursuit ring bearing easing helpers (V2-6)") { testBearingEase(); }
+TEST_CASE("Tutorial step-1 band timeline (V2-1c)") { testTutorialBandTimeline(); }
 TEST_CASE("Score popups: lifetime, stacking, fade and bounce (B1)") { testScorePopups(); }
 TEST_CASE("BackgroundLayout derives its rects from RoadGeometry") { testBackgroundLayoutFromRoadGeometry(); }
 TEST_CASE("Card thumb rect matches real stage cards (250x140)") { testCardThumbRect(); }
@@ -534,13 +1162,22 @@ int main() {
     testFourStepInteractiveTutorial();
     testTutorialClearBanner();
     testTutorialHudVisibility();
+    testEventLogQueue();
+    testPursuitBearingAndTier();
+    testHpSlots();
+    testHpBarAnim();
+    testDriftReleaseValues();
+    testDriftBar();
+    testGpsLayout();
+    testBearingEase();
+    testTutorialBandTimeline();
     testScorePopups();
     testBackgroundLayoutFromRoadGeometry();
     testCardThumbRect();
     testSkyWindow();
     testRoadStripGeometry();
     testBackgroundConfigParse();
-    std::cout << "[PASS] All 19 M4 pure-C++17 headless unit tests succeeded!\n";
+    std::cout << "[PASS] All 28 M4 pure-C++17 headless unit tests succeeded!\n";
     return 0;
 }
 #endif

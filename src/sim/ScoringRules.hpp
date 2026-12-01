@@ -34,6 +34,24 @@ struct RunStats {
     float invincibleTimer = 0.0f;
 };
 
+/// 狀態面板的血條：紅色 3 格（耐久度）固定，綠色 0 到 3 格（護盾）。撞擊時綠格先消失。
+inline constexpr int kHpSlotCount     = 3;
+inline constexpr int kShieldSlotCount = 3;
+
+struct HpSlots {
+    int redLit        = 0; // 亮的紅格數（耐久度）
+    int greenLit      = 0; // 亮的綠格數（護盾）
+    int remainingHits = 0; // 還能撞幾次 = 綠格 + 紅格
+};
+
+inline HpSlots hpSlots(const RunStats& stats) {
+    HpSlots h{};
+    h.redLit        = std::clamp(stats.hp, 0, kHpSlotCount);
+    h.greenLit      = std::clamp(stats.shield, 0, kShieldSlotCount);
+    h.remainingHits = h.redLit + h.greenLit;
+    return h;
+}
+
 struct ImpactResolution {
     bool shieldAbsorbed = false;
     bool gameOver       = false;
