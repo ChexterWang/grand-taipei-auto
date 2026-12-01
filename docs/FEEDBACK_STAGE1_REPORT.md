@@ -489,3 +489,15 @@ pwsh -File tools/capture_game.ps1 -Exe build/debug/GrandTaipeiAuto.exe -OutDir b
 **mock 對照的實際範圍（要寫清楚）**
 
 plan §2.5 要求每一項都和 mock 的同一狀態並排比對座標與字級。實際做到的只有：GPS 進度條與雷達（用邊框色量外接框，誤差 0 px，§9.5）、教學橫條的上下緣（y = 280 與 408，§9.7）。**狀態面板、事件 log、飄移條、追捕圓圈、後視鏡、橫條裡的鍵帽與文字**我只依 plan 的數字寫程式並看了實機截圖，**沒有**和 mock 截圖並排比對座標與字級。所以「與 mock 一致」只能說 GPS 與橫條邊界已驗證，其餘是 `UNVERIFIED`。確認方法：用 `shot.sh`（headless Edge 加 mock 的網址 hash，例如 `#tab=play`、`#tab=tutorial&demo=a11`）拍同一狀態，裁同一個區域，與 `build/verify/v2/` 的實機截圖並排看座標與字級。
+
+### 9.10 與 art/mistria-style 的整合（2026-12-01）
+
+另一台機器的 `art/mistria-style`（tip `19156b2`：天空色帶、選關 thumb、遠景剪影）經使用者同意，用 `git bundle` 加 `rsync` 傳入，**整合在新分支 `integrate/stage1-mistria`（合併 commit `745933c`），`feat/feedback-stage1` 沒有動**，也沒有 push、沒有進 main。
+
+- `VERIFIED`（傳檔）：bundle 大小 5058130 bytes、sha256 為 `c7d68087ed3387d1fc8006bab1bd537af11920be8bc74878a57e7116314ba6ec`，與對方回報一致；`git bundle verify` 輸出 `The bundle records a complete history.`。收檔資料夾在 repo 之外，用完可直接刪除。
+- `VERIFIED`（合併）：`main.cpp`、`game_config.json`、`ConfigLoader.cpp`、`GameConfig.hpp`、`DebugPanel` 都自動合併；唯一衝突是 `tests/test_core_sim.cpp` 最後的「All N tests」計數字串，兩邊的測試註冊都保留，核對後 `TEST_CASE` 與備援 `main()` 的呼叫都是 33 個。
+- `VERIFIED`：`gta_tests.exe` 輸出 `test cases: 33 | 33 passed | 0 failed`、`assertions: 1521 | 1521 passed | 0 failed`；`ctest` 通過。
+- `VERIFIED`：`check_charset.py` 先報 `字集 have 505 need 416 缺 3 序程製`（對方的 ImGui 除錯面板勾選框「Use Skyline (程序繪製)」用到），`--fix` 後輸出 `字集 have 508 need 416 缺 0`、`字型 cmap 6979 缺 0`。
+- `VERIFIED`（實機，`build/verify/v2/merge/`）：選關畫面四張 thumb 是新的色帶加遠景場景；四關進關後天空色帶與遠景剪影出現，並與本分支的 HUD（狀態面板、進度條、雷達、log、`[Esc]`）同時顯示、沒有互相壓到。順帶看到關卡四的硬撞列「撞上併排違停貨車（突開車門）」加綠色「護盾 -1」，長名稱沒有溢出。
+- `UNVERIFIED`：遠景視差捲動（按住 W 時遠景是否隨前進平移）。靜態截圖看不出。確認方法：進關按住 W 數秒，看遠景剪影是否緩慢橫移。
+- 提醒：對方的 `tools/gen_sky_bands.py`、`gen_skyline.py` 會整份重寫 `assets/config/game_config.json`，合併後不要隨手重跑。
