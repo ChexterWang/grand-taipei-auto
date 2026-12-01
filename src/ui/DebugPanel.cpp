@@ -70,6 +70,9 @@ void drawM1DebugPanel(
         ImGui::BeginDisabled(!cfg.background.enableMenuImage);
         ImGui::Checkbox("Use Menu Image", &uiState.useMenuImage);
         ImGui::EndDisabled();
+        ImGui::BeginDisabled(!cfg.background.enableSkyline);
+        ImGui::Checkbox("Use Skyline (程序繪製)", &uiState.useSkyline);
+        ImGui::EndDisabled();
         ImGui::Separator();
 
         ImGui::Text("Live Physics Tuning (Save -> game_config.json)");

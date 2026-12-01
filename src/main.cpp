@@ -128,9 +128,10 @@ void loadStageTrack(gta::sim::TrackSystem& track, const gta::config::StageDef& s
 
 /// 每幀組一次：有效開關 = 設定檔 background.enable_* AND Debug 面板勾選。
 struct BackgroundParams {
-    bool sky    = false;
-    bool ground = false;
-    bool menu   = false;
+    bool sky     = false;
+    bool ground  = false;
+    bool menu    = false;
+    bool skyline = false;
 };
 
 void drawMenuParallaxBg(gta::assets::AssetManager& assets, const gta::config::BackgroundConfig& bgCfg,
@@ -159,6 +160,96 @@ void drawMenuParallaxBg(gta::assets::AssetManager& assets, const gta::config::Ba
     }
 }
 
+/// 依 sky_bands 色表繪製「階梯色帶」天空（取代平滑漸層 / 圖檔）。
+/// 回傳 false 代表沒有色表，呼叫端自行退回圖檔或兩色漸層。
+/// 段與段之間 +1px 重疊防縫隙（與 roadStrip 同一慣例），最後一段不超出 dst 底邊。
+bool drawSkyBands(const std::vector<gta::config::SkyBand>& bands,
+                  float x, float y, float w, float h) {
+    if (bands.empty() || w <= 0.0f || h <= 0.0f) return false;
+    std::vector<float> tops;
+    tops.reserve(bands.size());
+    for (const auto& b : bands) tops.push_back(b.y);
+    const auto rects = gta::render::skyBandRects(tops, h);
+    const int x0    = static_cast<int>(std::floor(x));
+    const int wInt  = static_cast<int>(std::ceil(w));
+    const int limit = static_cast<int>(std::ceil(y + h));
+    for (size_t i = 0; i < rects.size(); ++i) {
+        const int y0 = static_cast<int>(std::floor(y + rects[i].y0));
+        int yBot = static_cast<int>(std::ceil(y + rects[i].y1)) + 1;   // +1 防縫隙
+        if (yBot > limit) yBot = limit;
+        const int hh = yBot - y0;
+        if (hh <= 0) continue;
+        DrawRectangle(x0, y0, wInt, hh, gta::assets::parseHexColor(bands[i].hex));
+    }
+    return true;
+}
+
+/// 遠景剪影：由 far 到 near 依序畫，每層單色平塗、無描邊。
+/// 天空矩形 = (x, y, w, skyH)，地平線 = y + skyH；tile 寬 = w，高度預算 = L.height × skyH，
+/// 全部相對於天空矩形，所以遊戲全螢幕（x=0, y=0）與選關卡片 thumb 都用同一份算式。
+/// 幾何超出天空矩形左右邊界的部分在 skylineFillTriangles 內裁掉（thumb 不會溢到隔壁卡片）。
+/// 回傳是否有畫到東西（空設定 → 呼叫端維持只有色帶天空）。
+bool drawSkyline(const std::vector<gta::config::SkylineLayer>& layers,
+                 float x, float y, float w, float skyH, float distanceM, float curveOffset) {
+    if (layers.empty() || w <= 0.0f || skyH <= 0.0f) return false;
+    const float horizonY = y + skyH;
+    bool drew = false;
+    for (const auto& L : layers) {
+        std::vector<float> xs, hs;
+        xs.reserve(L.points.size());
+        hs.reserve(L.points.size());
+        for (const auto& p : L.points) { xs.push_back(p.x); hs.push_back(p.h); }
+
+        const float scroll = distanceM * L.scrollPxPerM + curveOffset * L.curveGain;
+        const Color col    = gta::assets::parseHexColor(L.hex);
+        for (float xOff : gta::render::skylineTileOffsets(scroll, w, w)) {
+            const auto top = gta::render::skylineTopEdge(xs, hs, w, horizonY, L.height * skyH, x + xOff);
+            // 逐欄填色（不用扇形：輪廓有上坡時扇形會蓋到輪廓上方，見 skylineFillTriangles）
+            for (const auto& t : gta::render::skylineFillTriangles(top, horizonY, x, x + w)) {
+                DrawTriangle(Vector2{t.a.x, t.a.y}, Vector2{t.b.x, t.b.y}, Vector2{t.c.x, t.c.y}, col);
+                drew = true;
+            }
+        }
+    }
+    return drew;
+}
+
+/// 地平線以下的地面色。遊戲中與選關卡片 thumb 共用，避免兩處各寫一份而漂移。
+Color stageGroundColor(const gta::config::StageDef& stage) {
+    return (stage.sideTheme == "desert_storm") ? Color{92, 64, 40, 255}
+                                               : Color{28, 38, 46, 255};
+}
+
+/// 全畫面能見度霧的顏色（alpha 已含 visibilityFog 強度）。遊戲中與選關卡片 thumb 共用。
+Color stageFogColor(const gta::config::StageDef& stage) {
+    return (stage.sideTheme == "desert_storm")
+        ? Color{180, 110, 45, static_cast<unsigned char>(stage.visibilityFog * 255)}
+        : Color{200, 220, 235, static_cast<unsigned char>(stage.visibilityFog * 180)};
+}
+
+/// 選關卡片 thumb：用「遊戲中同一份」色帶天空 + 地面 + 路面三角（+ 同一層霧），縮成一張小場景。
+/// 版型沿用舊 PNG thumb（天空約佔上 54%、路面三角由地平線中央向下展開），
+/// 這樣卡片看到的就是進關後看到的配色，而不是另一套圖。
+void drawStageThumbScene(const gta::config::StageDef& st, const gta::render::RectF& t, bool unlocked,
+                         const std::vector<gta::config::SkylineLayer>* skyline) {
+    const float x = std::floor(t.x), y = std::floor(t.y), w = std::floor(t.w), h = t.h;
+    const float skyH = std::floor(h * gta::render::kCardThumbHorizon);
+    drawSkyBands(st.skyBands, x, y, w, skyH);
+    // 遠景與遊戲中同一套資料；tile 寬 = thumb 寬，所以縮小後比例不變。
+    // 卡片是靜態預覽，距離給 0（不捲動）。
+    if (skyline) drawSkyline(*skyline, x, y, w, skyH, 0.0f, 0.0f);
+    DrawRectangle(static_cast<int>(x), static_cast<int>(y + skyH), static_cast<int>(w),
+                  static_cast<int>(h - skyH), stageGroundColor(st));
+    const Vector2 apex{x + w * 0.5f, y + skyH};
+    const float halfBase = w * gta::render::kCardThumbRoadHalfBase;
+    DrawTriangle(apex, Vector2{apex.x - halfBase, y + h}, Vector2{apex.x + halfBase, y + h},
+                 gta::assets::parseHexColor(st.roadHex));
+    if (st.visibilityFog > 0.01f) DrawRectangle(static_cast<int>(x), static_cast<int>(y), static_cast<int>(w),
+                                                static_cast<int>(h), stageFogColor(st));
+    if (!unlocked) DrawRectangle(static_cast<int>(x), static_cast<int>(y), static_cast<int>(w),
+                                 static_cast<int>(h), Color{15, 23, 42, 140});   // 與鎖定卡片底色同調
+}
+
 void drawOutRunRoadLUT(
     gta::assets::AssetManager& assets,
     const gta::render::BackgroundLayout& layout,
@@ -168,17 +259,22 @@ void drawOutRunRoadLUT(
     float distanceM,
     const gta::sim::RoadCurveLUT& lut,
     bool showFinishLine,
-    float finishZRel
+    float finishZRel,
+    const std::vector<gta::config::SkylineLayer>* skyline
 ) {
     const int W = static_cast<int>(geo.viewportW);
     const int H = static_cast<int>(geo.viewportH);
     const int horizonY = static_cast<int>(geo.horizonY);
 
-    const Texture2D* sky = (bg.sky && !stage.skyImage.empty())
+    // 優先級：色帶色表（極小色版質感）> 天空圖檔（可捲動）> 兩色漸層（舊行為）
+    const bool hasBands = bg.sky && !stage.skyBands.empty();
+    const Texture2D* sky = (!hasBands && bg.sky && !stage.skyImage.empty())
         ? assets.getTexture(stage.skyImage, false,
                             gta::assets::TexFilter::Bilinear, gta::assets::TexWrap::Repeat)
         : nullptr;
-    if (sky) {
+    if (hasBands) {
+        drawSkyBands(stage.skyBands, 0.0f, 0.0f, static_cast<float>(W), static_cast<float>(horizonY));
+    } else if (sky) {
         const auto win = layout.skyWindow(static_cast<float>(sky->width), static_cast<float>(sky->height),
                                           distanceM, lut.offsetAtP(0.0f),
                                           stage.skyScrollRate, stage.skyParallaxFactor);
@@ -193,10 +289,13 @@ void drawOutRunRoadLUT(
                                gta::assets::parseHexColor(stage.skyBotHex));
     }
 
-    const Color groundCol = (stage.sideTheme == "desert_storm")
-        ? Color{92, 64, 40, 255}
-        : Color{28, 38, 46, 255};
-    DrawRectangle(0, horizonY, W, H - horizonY, groundCol);
+    // 遠景剪影：在天空之後、地面之前，所以任何些微超出地平線的點會被地面蓋掉
+    if (bg.skyline && skyline) {
+        drawSkyline(*skyline, 0.0f, 0.0f, static_cast<float>(W), static_cast<float>(horizonY),
+                    distanceM, lut.offsetAtP(0.0f));
+    }
+
+    DrawRectangle(0, horizonY, W, H - horizonY, stageGroundColor(stage));
 
     const Color roadColA = gta::assets::parseHexColor(stage.roadHex);
     const Color roadColB = Color{38, 43, 52, 255};
@@ -928,7 +1027,8 @@ int main() {
         const BackgroundParams bgParams{
             cfg.background.enableSkyImage    && debugUi.useSkyImage,
             cfg.background.enableGroundImage && debugUi.useGroundImage,
-            cfg.background.enableMenuImage   && debugUi.useMenuImage};
+            cfg.background.enableMenuImage   && debugUi.useMenuImage,
+            cfg.background.enableSkyline     && debugUi.useSkyline};
         const auto bgLayout = gta::render::BackgroundLayout::from(roadGeo);
 
         if (IsKeyPressed(KEY_F1)) debugUi.visible = !debugUi.visible;
@@ -1521,9 +1621,15 @@ int main() {
                                             unlocked ? (hover ? GOLD : SKYBLUE) : DARKGRAY);
                 // 真實卡片 r = {56 + i*296, 214, 278, 440} → thumb 第 0 張 = {70, 298, 250, 140}
                 const gta::render::RectF thumb = bgLayout.cardThumbRect({r.x, r.y, r.width, r.height});
-                const Texture2D* thumbTex = (bgParams.sky && !st.cardThumbImage.empty())
+                // 優先級與遊戲中天空一致：色帶（受 sky 開關控制）> thumb 圖檔 > 兩色漸層。
+                // 舊版先看 PNG，導致卡片顯示舊圖、進關卻是新色帶天空（兩者不同色）。
+                const bool thumbFromBands = bgParams.sky && !st.skyBands.empty();
+                const Texture2D* thumbTex = (!thumbFromBands && bgParams.sky && !st.cardThumbImage.empty())
                     ? assets.getTexture(st.cardThumbImage, false) : nullptr;
-                if (thumbTex) {
+                if (thumbFromBands) {
+                    drawStageThumbScene(st, thumb, unlocked,
+                                        bgParams.skyline ? cfg.findSkyline(st.sideTheme) : nullptr);
+                } else if (thumbTex) {
                     DrawTexturePro(*thumbTex,
                                    Rectangle{0, 0, static_cast<float>(thumbTex->width), static_cast<float>(thumbTex->height)},
                                    Rectangle{std::floor(thumb.x), std::floor(thumb.y), std::floor(thumb.w), thumb.h},
@@ -1595,7 +1701,8 @@ int main() {
             BeginMode2D(shakeCam);
 
             const float finishZRel = stage.targetDistanceM - car.distanceM;
-            drawOutRunRoadLUT(assets, bgLayout, bgParams, roadGeo, stage, car.distanceM, frameCurveLUT, !tutorial.active, finishZRel);
+            drawOutRunRoadLUT(assets, bgLayout, bgParams, roadGeo, stage, car.distanceM, frameCurveLUT,
+                              !tutorial.active, finishZRel, cfg.findSkyline(stage.sideTheme));
 
             std::vector<DrawableSortItem> drawList;
             drawList.reserve(128);
@@ -1716,10 +1823,7 @@ int main() {
             EndMode2D();
 
             if (stage.visibilityFog > 0.01f) {
-                const Color fogCol = (stage.sideTheme == "desert_storm")
-                    ? Color{180, 110, 45, static_cast<unsigned char>(stage.visibilityFog * 255)}
-                    : Color{200, 220, 235, static_cast<unsigned char>(stage.visibilityFog * 180)};
-                DrawRectangle(0, 0, cfg.viewport.width, cfg.viewport.height, fogCol);
+                DrawRectangle(0, 0, cfg.viewport.width, cfg.viewport.height, stageFogColor(stage));
             }
             if (speedFlashTimer > 0.0f) {
                 DrawRectangle(0, 0, cfg.viewport.width, cfg.viewport.height, Fade(WHITE, speedFlashTimer * 2.5f));

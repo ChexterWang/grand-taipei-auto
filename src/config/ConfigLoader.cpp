@@ -130,6 +130,31 @@ bool ConfigLoader::load(GameConfig& outConfig, std::string& outError) {
             }
         }
 
+        // 遠景剪影層：theme → 由 far 到 near 的層列表（順序即繪製順序）
+        if (root.contains("skyline") && root["skyline"].is_object()) {
+            for (auto it = root["skyline"].begin(); it != root["skyline"].end(); ++it) {
+                std::vector<SkylineLayer> layers;
+                if (!it.value().is_array()) continue;
+                for (const auto& lj : it.value()) {
+                    SkylineLayer L;
+                    L.name         = lj.value("name", "");
+                    L.scrollPxPerM = lj.value("scroll_px_per_m", 0.30f);
+                    L.curveGain    = lj.value("curve_gain", 0.35f);
+                    L.height       = lj.value("height", 0.20f);
+                    L.hex          = lj.value("color", "");
+                    if (lj.contains("points") && lj["points"].is_array()) {
+                        for (const auto& p : lj["points"]) {
+                            if (!p.is_array() || p.size() < 2) continue;
+                            L.points.push_back(SkylinePoint{p[0].get<float>(), p[1].get<float>()});
+                        }
+                    }
+                    // 沒顏色或沒輪廓的層直接丟掉，避免畫出全黑長方塊
+                    if (!L.hex.empty() && L.points.size() >= 2) layers.push_back(std::move(L));
+                }
+                if (!layers.empty()) cfg.skylines[it.key()] = std::move(layers);
+            }
+        }
+
         if (root.contains("obstacles")) {
             const auto& obs = root["obstacles"];
             if (obs.contains("soft") && obs["soft"].is_array()) {
@@ -150,6 +175,7 @@ bool ConfigLoader::load(GameConfig& outConfig, std::string& outError) {
             cfg.background.enableSkyImage    = b.value("enable_sky_image", true);
             cfg.background.enableGroundImage = b.value("enable_ground_image", true);
             cfg.background.enableMenuImage   = b.value("enable_menu_image", true);
+            cfg.background.enableSkyline     = b.value("enable_skyline", true);
         }
 
         if (root.contains("stages") && root["stages"].is_array()) {
@@ -173,6 +199,14 @@ bool ConfigLoader::load(GameConfig& outConfig, std::string& outError) {
                 s.cardThumbImage    = st.value("card_thumb_image", "");
                 s.skyScrollRate     = st.value("sky_scroll_rate", 0.02f);
                 s.skyParallaxFactor = st.value("sky_parallax_factor", 0.25f);
+                if (st.contains("sky_bands") && st["sky_bands"].is_array()) {
+                    for (const auto& b : st["sky_bands"]) {
+                        SkyBand band;
+                        band.y   = b.value("y", 0.0f);
+                        band.hex = b.value("color", "");
+                        if (!band.hex.empty()) s.skyBands.push_back(band);
+                    }
+                }
                 s.spawnIntervalSec = st.value("spawn_interval_sec", 1.25f);
                 s.bulletRate       = st.value("bullet_rate", 0.45f);
                 if (st.contains("track_segments") && st["track_segments"].is_array()) {

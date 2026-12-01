@@ -87,11 +87,38 @@ struct TransitionTip {
     std::string memeText;
 };
 
+/// 天空色帶的一段：y = 該段「頂端」在天空高度中的比例（0..1，需遞增），
+/// 段底由下一段的 y 決定，最後一段延伸到地平線。
+/// 用色帶取代平滑漸層/圖檔，才能做出「極小色版＋階梯色帶」的質感（見 docs/MISTRIA_STYLE_GUIDE.md）。
+struct SkyBand {
+    float       y = 0.0f;
+    std::string hex;
+};
+
+/// 遠景輪廓的一個點。x = tile 內正規化位置（0..1），h = 層內高度（0..1，乘上該層 height 預算）。
+/// 首尾兩點的 h 必須相同，否則 tile 接縫處會出現台階。
+struct SkylinePoint {
+    float x = 0.0f;
+    float h = 0.0f;
+};
+
+/// 一層遠景剪影（單色平塗、無描邊）。多層由 far → near 依序繪製。
+/// 與「路旁物件」（RoadsidePropDef，隨透視縮放）不同層：遠景永遠在地平線以上。
+struct SkylineLayer {
+    std::string name;
+    float scrollPxPerM = 0.30f;   // 絕對捲動速度（螢幕 px / 公尺）；far < mid < near
+    float curveGain    = 0.35f;   // 道路曲線造成水平位移的權重（far 小、near 大）
+    float height       = 0.20f;   // 該層最大高度佔天空高度的比例（高度預算）
+    std::string hex;
+    std::vector<SkylinePoint> points;
+};
+
 struct BackgroundConfig {
     std::string menuImage;                 // "assets/backgrounds/menu_bg.png"（空字串 = 不用）
     bool enableSkyImage    = true;
     bool enableGroundImage = true;
     bool enableMenuImage   = true;
+    bool enableSkyline     = true;         // 遠景剪影層（false = 退回只有色帶天空）
 };
 
 struct StageDef {
@@ -106,6 +133,8 @@ struct StageDef {
     float visibilityFog     = 0.0f;
     std::string skyTopHex   = "#162447";
     std::string skyBotHex   = "#2d4f8e";
+    // 階梯色帶天空（非空 → 優先於 sky_image 圖檔與 sky_top/sky_bot 兩色漸層）
+    std::vector<SkyBand> skyBands;
     std::string roadHex     = "#2f343f";
     std::string sideTheme   = "palms";
     // 背景圖檔（全部預設空字串 = 走原程式繪製路徑）
@@ -129,6 +158,8 @@ struct GameConfig {
     BackgroundConfig background;
     VisualEntitySpec playerVisual;
     std::unordered_map<std::string, RoadsidePropDef> roadsideProps;
+    // 遠景剪影層，以 side_theme 為 key（palms / neon_city / mountain_forest / desert_storm）
+    std::unordered_map<std::string, std::vector<SkylineLayer>> skylines;
     std::vector<ObstacleDef> softObstacles;
     std::vector<ObstacleDef> hardObstacles;
     std::vector<StageDef> stages;
@@ -144,6 +175,12 @@ struct GameConfig {
         if (it != roadsideProps.end()) return &it->second;
         const auto fallback = roadsideProps.find("palms");
         return fallback != roadsideProps.end() ? &fallback->second : nullptr;
+    }
+
+    /// 找不到該主題時回傳空 vector（呼叫端因此不畫遠景，不會退回其他主題）。
+    const std::vector<SkylineLayer>* findSkyline(const std::string& theme) const {
+        const auto it = skylines.find(theme);
+        return it != skylines.end() ? &it->second : nullptr;
     }
 };
 
