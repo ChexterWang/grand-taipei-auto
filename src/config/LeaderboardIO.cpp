@@ -1,6 +1,8 @@
 #include "config/LeaderboardIO.hpp"
+#include "core/GameExceptions.hpp"
 #include <algorithm>
 #include <fstream>
+#include <functional>
 #include <nlohmann/json.hpp>
 
 namespace gta::config {
@@ -28,9 +30,16 @@ void LeaderboardIO::loadOrSeedDefaults(SaveProfile& outProfile) {
         {"沙塵暴車手", "VILLAIN", 25400, "末日狂飆傳說"}
     };
 
+    if (!std::filesystem::exists(path_)) {
+        return; // First run: use seeded defaults cleanly
+    }
+
+    std::ifstream ifs(path_);
+    if (!ifs.is_open()) {
+        throw core::SaveDataException("Unable to open existing save file: " + path_.string());
+    }
+
     try {
-        std::ifstream ifs(path_);
-        if (!ifs.is_open()) return;
         json root;
         ifs >> root;
         outProfile.unlockedMaxStageIdx = root.value("unlocked_max_stage_idx", 0);
@@ -48,45 +57,51 @@ void LeaderboardIO::loadOrSeedDefaults(SaveProfile& outProfile) {
                         });
                     }
                 }
+                std::sort(list.begin(), list.end(), std::greater<>{});
                 outProfile.boards[it.key()] = std::move(list);
             }
         }
-    } catch (...) {
-        // Keep seeded defaults if save file is malformed
+    } catch (const json::exception& e) {
+        throw core::SaveDataException(std::string("Corrupted JSON in ") + path_.string() + ": " + e.what());
     }
+}
+
+void LeaderboardIO::saveOrThrow(const SaveProfile& profile) {
+    json root;
+    root["unlocked_max_stage_idx"] = profile.unlockedMaxStageIdx;
+    root["last_player_id"]         = profile.lastPlayerId;
+    json boardsObj = json::object();
+    for (const auto& [stageId, entries] : profile.boards) {
+        json arr = json::array();
+        for (const auto& e : entries) {
+            arr.push_back({
+                {"player_id", e.playerId},
+                {"mode", e.mode},
+                {"score", e.score},
+                {"title", e.title}
+            });
+        }
+        boardsObj[stageId] = arr;
+    }
+    root["boards"] = boardsObj;
+
+    std::error_code ec;
+    if (!path_.parent_path().empty()) {
+        std::filesystem::create_directories(path_.parent_path(), ec);
+    }
+    std::ofstream ofs(path_);
+    if (!ofs.is_open()) {
+        throw core::SaveDataException("Cannot write leaderboard save file: " + path_.string());
+    }
+    ofs << root.dump(2) << "\n";
 }
 
 bool LeaderboardIO::save(const SaveProfile& profile, std::string& outError) {
     try {
-        json root;
-        root["unlocked_max_stage_idx"] = profile.unlockedMaxStageIdx;
-        root["last_player_id"]         = profile.lastPlayerId;
-        json boardsObj = json::object();
-        for (const auto& [stageId, entries] : profile.boards) {
-            json arr = json::array();
-            for (const auto& e : entries) {
-                arr.push_back({
-                    {"player_id", e.playerId},
-                    {"mode", e.mode},
-                    {"score", e.score},
-                    {"title", e.title}
-                });
-            }
-            boardsObj[stageId] = arr;
-        }
-        root["boards"] = boardsObj;
-
-        std::error_code ec;
-        std::filesystem::create_directories(path_.parent_path(), ec);
-        std::ofstream ofs(path_);
-        if (!ofs.is_open()) {
-            outError = "Cannot open leaderboard save file: " + path_.string();
-            return false;
-        }
-        ofs << root.dump(2) << "\n";
+        saveOrThrow(profile);
         outError.clear();
         return true;
-    } catch (const std::exception& e) {
+    } catch (const core::SaveDataException& e) {
         outError = e.what();
         return false;
     }
@@ -95,9 +110,7 @@ bool LeaderboardIO::save(const SaveProfile& profile, std::string& outError) {
 void LeaderboardIO::recordScore(SaveProfile& profile, const std::string& stageId, const LeaderboardEntry& entry) {
     auto& list = profile.boards[stageId];
     list.push_back(entry);
-    std::sort(list.begin(), list.end(), [](const LeaderboardEntry& a, const LeaderboardEntry& b) {
-        return a.score > b.score;
-    });
+    std::sort(list.begin(), list.end(), std::greater<>{});
     if (list.size() > 10) {
         list.resize(10);
     }

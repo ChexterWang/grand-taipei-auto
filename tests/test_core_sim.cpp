@@ -5,6 +5,9 @@
   // 整個運算式加括號後視為單一 bool 運算元，行為不變且可保留 `CHECK(a && b == c)` 寫法。
   #undef CHECK
   #define CHECK(...) DOCTEST_CHECK((__VA_ARGS__))
+TEST_CASE("FixedPool<T, N> zero-heap template pool (M4.5)") { testFixedPoolTemplate(); }
+TEST_CASE("RoadCoord & LeaderboardEntry operator overloading (M4.5)") { testRoadCoordAndLeaderboardOperators(); }
+TEST_CASE("Custom GameException inheritance hierarchy (M4.5)") { testCustomExceptionHierarchy(); }
 #else
   #include <cmath>
   #include <iostream>
@@ -21,6 +24,11 @@
 #include "config/ConfigLoader.hpp"
 #include "render/BackgroundLayout.hpp"
 #include "render/ScorePopup.hpp"
+#include <functional>
+#include "config/LeaderboardIO.hpp"
+#include "core/FixedPool.hpp"
+#include "core/GameExceptions.hpp"
+#include "core/RoadCoord.hpp"
 #include "core/Easing.hpp"
 #include "core/FixedTimestep.hpp"
 #include "core/Utf8Codepoints.hpp"
@@ -1352,6 +1360,50 @@ void testSkylineFillTriangles() {
     }
 }
 
+
+void testFixedPoolTemplate() {
+    gta::core::FixedPool<int, 4> pool;
+    CHECK(pool.empty());
+    CHECK(pool.push(10));
+    CHECK(pool.push(20));
+    CHECK(pool.push(30));
+    CHECK(pool.push(40));
+    CHECK(!pool.push(50));
+    CHECK(pool.size() == 4);
+    pool.removeIf([](int v) { return v % 20 == 0; });
+    CHECK(pool.size() == 2);
+}
+
+void testRoadCoordAndLeaderboardOperators() {
+    const gta::core::RoadCoord a{1.0f, 10.0f};
+    const gta::core::RoadCoord b{0.5f, 5.0f};
+    const gta::core::RoadCoord sum = a + b;
+    const gta::core::RoadCoord expSum{1.5f, 15.0f};
+    CHECK(sum == expSum);
+    const gta::core::RoadCoord scaled = (a - b) * 2.0f;
+    const gta::core::RoadCoord expScaled{1.0f, 10.0f};
+    CHECK(scaled == expScaled);
+
+    std::vector<gta::config::LeaderboardEntry> rows{
+        {"A", "NORMAL", 5000, "T1"},
+        {"B", "VILLAIN", 12000, "T2"},
+        {"C", "NORMAL", 8000, "T3"}
+    };
+    std::sort(rows.begin(), rows.end(), std::greater<>{});
+    CHECK(rows[0].score == 12000);
+    CHECK(rows[2].score == 5000);
+}
+
+void testCustomExceptionHierarchy() {
+    bool caughtBase = false;
+    try {
+        throw gta::core::SaveDataException("corrupted json");
+    } catch (const gta::core::GameException& e) {
+        caughtBase = (std::string(e.what()).find("SaveDataException") != std::string::npos);
+    }
+    CHECK(caughtBase);
+}
+
 } // namespace
 
 #ifdef USE_DOCTEST
@@ -1423,6 +1475,9 @@ int main() {
     testSkylineConfigParse();
     testSkylineFillTriangles();
     testBackgroundConfigParse();
+    testFixedPoolTemplate();
+    testRoadCoordAndLeaderboardOperators();
+    testCustomExceptionHierarchy();
     std::cout << "[PASS] All 33 M4 pure-C++17 headless unit tests succeeded!\n";
     return 0;
 }

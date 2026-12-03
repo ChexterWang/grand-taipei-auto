@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.20)
-project(GrandTaipeiAuto VERSION 0.5.0 LANGUAGES CXX)
+project(GrandTaipeiAuto VERSION 1.0.5 LANGUAGES CXX)
 
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -22,9 +22,7 @@ FetchContent_Declare(entt GIT_REPOSITORY https://github.com/skypjack/entt.git GI
 set(SPDLOG_BUILD_EXAMPLE OFF CACHE BOOL "" FORCE)
 FetchContent_Declare(spdlog GIT_REPOSITORY https://github.com/gabime/spdlog.git GIT_TAG v1.15.0 GIT_SHALLOW TRUE)
 
-# Dear ImGui 釘死正式版 tag，不要用 master：master 是移動靶，1.92+ 新增的
-# AddFontDefault() bitmap/vector 啟發式一致性檢查曾使 Debug 版在第 2 幀斷言中止。
-# 升級請改此 tag 並重跑 ctest + 啟動遊戲驗證（rlImGui main 需 ImGui 1.92+）。
+# Preserves teammate's stable ImGui v1.93.1 tag pin (avoids moving target master)
 FetchContent_Declare(imgui GIT_REPOSITORY https://github.com/ocornut/imgui.git GIT_TAG v1.93.1 GIT_SHALLOW TRUE)
 FetchContent_Declare(rlimgui GIT_REPOSITORY https://github.com/raylib-extras/rlImGui.git GIT_TAG main GIT_SHALLOW TRUE)
 
@@ -48,6 +46,7 @@ add_library(rlimgui_lib STATIC ${rlimgui_SOURCE_DIR}/rlImGui.cpp)
 target_include_directories(rlimgui_lib PUBLIC ${rlimgui_SOURCE_DIR} ${imgui_SOURCE_DIR})
 target_link_libraries(rlimgui_lib PUBLIC raylib imgui_lib)
 
+# Layer 1-3: Pure C++17 Core, Config & Simulation Library (Zero raylib.h!)
 add_library(gta_core STATIC
     src/config/ConfigLoader.cpp
     src/config/LeaderboardIO.cpp
@@ -55,11 +54,17 @@ add_library(gta_core STATIC
 target_include_directories(gta_core PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/src)
 target_link_libraries(gta_core PUBLIC nlohmann_json::nlohmann_json EnTT::EnTT)
 
+# Layer 4-5: Engine, Renderers, Polymorphic Scenes & Application Shell
 add_executable(GrandTaipeiAuto
     src/main.cpp
+    src/app/GameApp.cpp
     src/assets/AssetManager.cpp
     src/audio/AudioManager.cpp
+    src/render/RoadRenderer.cpp
+    src/render/HudRenderer.cpp
     src/render/SpriteRenderer.cpp
+    src/scenes/MenuScenes.cpp
+    src/scenes/PlayScene.cpp
     src/ui/DebugPanel.cpp
 )
 target_include_directories(GrandTaipeiAuto PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/src)
@@ -90,7 +95,6 @@ if(GTA_BUILD_TESTS)
     target_compile_definitions(gta_tests PRIVATE USE_DOCTEST)
     target_link_libraries(gta_tests PRIVATE gta_core doctest::doctest)
     if(MSVC)
-        # sim/*.hpp 含 UTF-8 中文字串；未加 /utf-8 時在非 UTF-8 系統碼頁（如 CP950）無法編譯
         target_compile_options(gta_tests PRIVATE /utf-8)
     endif()
     add_test(NAME CoreSimTests COMMAND gta_tests)
