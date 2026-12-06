@@ -5,9 +5,6 @@
   // 整個運算式加括號後視為單一 bool 運算元，行為不變且可保留 `CHECK(a && b == c)` 寫法。
   #undef CHECK
   #define CHECK(...) DOCTEST_CHECK((__VA_ARGS__))
-TEST_CASE("FixedPool<T, N> zero-heap template pool (M4.5)") { testFixedPoolTemplate(); }
-TEST_CASE("RoadCoord & LeaderboardEntry operator overloading (M4.5)") { testRoadCoordAndLeaderboardOperators(); }
-TEST_CASE("Custom GameException inheritance hierarchy (M4.5)") { testCustomExceptionHierarchy(); }
 #else
   #include <cmath>
   #include <iostream>
@@ -1407,6 +1404,9 @@ void testCustomExceptionHierarchy() {
 } // namespace
 
 #ifdef USE_DOCTEST
+TEST_CASE("FixedPool<T, N> zero-heap template pool (M4.5)") { testFixedPoolTemplate(); }
+TEST_CASE("RoadCoord & LeaderboardEntry operator overloading (M4.5)") { testRoadCoordAndLeaderboardOperators(); }
+TEST_CASE("Custom GameException inheritance hierarchy (M4.5)") { testCustomExceptionHierarchy(); }
 TEST_CASE("FixedTimestep accumulator") { testFixedTimestep(); }
 TEST_CASE("UTF-8 CJK codepoint collector") { testUtf8Codepoints(); }
 TEST_CASE("OutRun projection & quadratic curve") { testProjectionAndCurve(); }
@@ -1478,7 +1478,7 @@ int main() {
     testFixedPoolTemplate();
     testRoadCoordAndLeaderboardOperators();
     testCustomExceptionHierarchy();
-    std::cout << "[PASS] All 33 M4 pure-C++17 headless unit tests succeeded!\n";
+    std::cout << "[PASS] All 36 M4 pure-C++17 headless unit tests succeeded!\n";
     return 0;
 }
 #endif
