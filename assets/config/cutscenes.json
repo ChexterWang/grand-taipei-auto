@@ -1,0 +1,535 @@
+{
+  "version": "1.1",
+  "sequences": {
+    "opening": {
+      "title": "Stage 00 前情提要：畢業清晨的急件",
+      "nodes": [
+        {
+          "id": "g1",
+          "kind": "comic_4panel",
+          "duration_sec": 4.8,
+          "bg_theme": "white",
+          "panels": [
+            {
+              "image": "assets/cutscenes/opening/p1_1.png",
+              "x": 0.0036,
+              "y": 0.0074,
+              "w": 0.5161,
+              "h": 0.4889,
+              "enter_sec": 0.0,
+              "enter_fx": "slide",
+              "dialogues": [
+                {
+                  "speaker": "旁白",
+                  "bubble_style": "normal",
+                  "text": "畢業典禮清晨的椰林大道，離別時刻到了。",
+                  "delay_sec": 0.2,
+                  "x": 0.25,
+                  "y": 0.44
+                }
+              ],
+              "sfx_cues": []
+            },
+            {
+              "image": "assets/cutscenes/opening/p1_2.png",
+              "x": 0.4318,
+              "y": 0.0074,
+              "w": 0.5656,
+              "h": 0.4667,
+              "enter_sec": 0.75,
+              "enter_fx": "slide",
+              "dialogues": [
+                {
+                  "speaker": "好友",
+                  "bubble_style": "normal",
+                  "text": "昨晚那碗麵超讚！出國後別忘了我啊！",
+                  "delay_sec": 0.2,
+                  "x": 0.74,
+                  "y": 0.42
+                }
+              ],
+              "sfx_cues": []
+            },
+            {
+              "image": "assets/cutscenes/opening/p1_3.png",
+              "x": 0.0036,
+              "y": 0.4824,
+              "w": 0.5656,
+              "h": 0.512,
+              "enter_sec": 1.5,
+              "enter_fx": "slide",
+              "dialogues": [
+                {
+                  "speaker": "好友",
+                  "bubble_style": "normal",
+                  "text": "計程車來了，我先趕去機場囉！",
+                  "delay_sec": 0.2,
+                  "x": 0.28,
+                  "y": 0.91
+                }
+              ],
+              "sfx_cues": []
+            },
+            {
+              "image": "assets/cutscenes/opening/p1_4.png",
+              "x": 0.4651,
+              "y": 0.4426,
+              "w": 0.5323,
+              "h": 0.5519,
+              "enter_sec": 2.25,
+              "enter_fx": "pop",
+              "dialogues": [
+                {
+                  "speaker": "旁白",
+                  "bubble_style": "whisper",
+                  "text": "……草地上卻遺落了裝著畢業證書與合照的帆布包。",
+                  "delay_sec": 0.2,
+                  "x": 0.74,
+                  "y": 0.91
+                }
+              ],
+              "sfx_cues": [
+                {
+                  "text": "RUMBLE",
+                  "image": "",
+                  "style": "rumble",
+                  "delay_sec": 0.15,
+                  "x": 0.88,
+                  "y": 0.55,
+                  "angle_deg": -16.0
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "id": "g2",
+          "kind": "comic_4panel",
+          "duration_sec": 4.8,
+          "bg_theme": "white",
+          "panels": [
+            {
+              "image": "assets/cutscenes/opening/p2_1.png",
+              "x": 0.0031,
+              "y": 0.0074,
+              "w": 0.5151,
+              "h": 0.4843,
+              "enter_sec": 0.0,
+              "enter_fx": "slide",
+              "dialogues": [
+                {
+                  "speaker": "主角",
+                  "bubble_style": "jagged",
+                  "text": "糟了！他把最重要的帆布包忘在台大草皮了！",
+                  "delay_sec": 0.2,
+                  "x": 0.25,
+                  "y": 0.44
+                }
+              ],
+              "sfx_cues": [
+                {
+                  "text": "磅！",
+                  "image": "",
+                  "style": "impact",
+                  "delay_sec": 0.1,
+                  "x": 0.43,
+                  "y": 0.14,
+                  "angle_deg": -20.0
+                }
+              ]
+            },
+            {
+              "image": "assets/cutscenes/opening/p2_2.png",
+              "x": 0.4297,
+              "y": 0.0074,
+              "w": 0.5677,
+              "h": 0.45,
+              "enter_sec": 0.75,
+              "enter_fx": "pop",
+              "dialogues": [],
+              "sfx_cues": [
+                {
+                  "text": "MENACING",
+                  "image": "",
+                  "style": "menacing",
+                  "delay_sec": 0.15,
+                  "x": 0.84,
+                  "y": 0.16,
+                  "angle_deg": -18.0
+                }
+              ]
+            },
+            {
+              "image": "assets/cutscenes/opening/p2_3.png",
+              "x": 0.0026,
+              "y": 0.4648,
+              "w": 0.5703,
+              "h": 0.5296,
+              "enter_sec": 1.5,
+              "enter_fx": "slide",
+              "dialogues": [
+                {
+                  "speaker": "主角",
+                  "bubble_style": "jagged",
+                  "text": "離起飛只剩幾分鐘——外送戰車，啟動！",
+                  "delay_sec": 0.2,
+                  "x": 0.28,
+                  "y": 0.91
+                }
+              ],
+              "sfx_cues": []
+            },
+            {
+              "image": "assets/cutscenes/opening/p2_4.png",
+              "x": 0.4547,
+              "y": 0.4259,
+              "w": 0.5427,
+              "h": 0.5685,
+              "enter_sec": 2.25,
+              "enter_fx": "pop",
+              "dialogues": [],
+              "sfx_cues": [
+                {
+                  "text": "轟轟轟轟…",
+                  "image": "",
+                  "style": "menacing",
+                  "delay_sec": 0.12,
+                  "x": 0.85,
+                  "y": 0.56,
+                  "angle_deg": -22.0
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "id": "g3",
+          "kind": "comic_4panel",
+          "duration_sec": 4.6,
+          "bg_theme": "white",
+          "panels": [
+            {
+              "image": "assets/cutscenes/opening/p3_1.png",
+              "x": 0.0031,
+              "y": 0.0065,
+              "w": 0.5151,
+              "h": 0.4889,
+              "enter_sec": 0.0,
+              "enter_fx": "slide",
+              "dialogues": [
+                {
+                  "speaker": "主角",
+                  "bubble_style": "jagged",
+                  "text": "台北機車瀑布也休想擋住我！",
+                  "delay_sec": 0.2,
+                  "x": 0.25,
+                  "y": 0.44
+                }
+              ],
+              "sfx_cues": []
+            },
+            {
+              "image": "assets/cutscenes/opening/p3_2.png",
+              "x": 0.4292,
+              "y": 0.0065,
+              "w": 0.5688,
+              "h": 0.4546,
+              "enter_sec": 0.75,
+              "enter_fx": "pop",
+              "dialogues": [],
+              "sfx_cues": [
+                {
+                  "text": "吼——！",
+                  "image": "",
+                  "style": "impact",
+                  "delay_sec": 0.12,
+                  "x": 0.86,
+                  "y": 0.16,
+                  "angle_deg": -15.0
+                }
+              ]
+            },
+            {
+              "image": "assets/cutscenes/opening/p3_3.png",
+              "x": 0.0021,
+              "y": 0.4685,
+              "w": 0.5724,
+              "h": 0.5296,
+              "enter_sec": 1.5,
+              "enter_fx": "slide",
+              "dialogues": [
+                {
+                  "speaker": "主角",
+                  "bubble_style": "jagged",
+                  "text": "喂喂喂！猴群跟藍鵲怎麼全衝著帆布包來！？",
+                  "delay_sec": 0.2,
+                  "x": 0.29,
+                  "y": 0.91
+                }
+              ],
+              "sfx_cues": []
+            },
+            {
+              "image": "assets/cutscenes/opening/p3_4.png",
+              "x": 0.4578,
+              "y": 0.4296,
+              "w": 0.5401,
+              "h": 0.5667,
+              "enter_sec": 2.25,
+              "enter_fx": "slide",
+              "dialogues": [],
+              "sfx_cues": [
+                {
+                  "text": "咻咻咻！",
+                  "image": "",
+                  "style": "rumble",
+                  "delay_sec": 0.15,
+                  "x": 0.86,
+                  "y": 0.54,
+                  "angle_deg": -24.0
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "id": "g4",
+          "kind": "comic_4panel",
+          "duration_sec": 4.6,
+          "bg_theme": "dark",
+          "panels": [
+            {
+              "image": "assets/cutscenes/opening/p4_1.png",
+              "x": 0.0021,
+              "y": 0.0074,
+              "w": 0.5151,
+              "h": 0.4806,
+              "enter_sec": 0.0,
+              "enter_fx": "pop",
+              "dialogues": [],
+              "sfx_cues": [
+                {
+                  "text": "MENACING",
+                  "image": "",
+                  "style": "menacing",
+                  "delay_sec": 0.15,
+                  "x": 0.16,
+                  "y": 0.15,
+                  "angle_deg": -18.0
+                }
+              ]
+            },
+            {
+              "image": "assets/cutscenes/opening/p4_2.png",
+              "x": 0.4281,
+              "y": 0.0074,
+              "w": 0.5703,
+              "h": 0.4454,
+              "enter_sec": 0.75,
+              "enter_fx": "slide",
+              "dialogues": [
+                {
+                  "speaker": "主角",
+                  "bubble_style": "jagged",
+                  "text": "連時空裂縫機甲都冒出來了！？不管了，鑽過去！",
+                  "delay_sec": 0.2,
+                  "x": 0.72,
+                  "y": 0.41
+                }
+              ],
+              "sfx_cues": []
+            },
+            {
+              "image": "assets/cutscenes/opening/p4_3.png",
+              "x": 0.0021,
+              "y": 0.4602,
+              "w": 0.5766,
+              "h": 0.5333,
+              "enter_sec": 1.5,
+              "enter_fx": "slide",
+              "dialogues": [
+                {
+                  "speaker": "主角",
+                  "bubble_style": "jagged",
+                  "text": "等我！絕對要在登機門關起來前送到你手上！",
+                  "delay_sec": 0.2,
+                  "x": 0.29,
+                  "y": 0.91
+                }
+              ],
+              "sfx_cues": []
+            },
+            {
+              "image": "assets/cutscenes/opening/p4_4.png",
+              "x": 0.4573,
+              "y": 0.4222,
+              "w": 0.5411,
+              "h": 0.5713,
+              "enter_sec": 2.25,
+              "enter_fx": "fade",
+              "dialogues": [],
+              "sfx_cues": [
+                {
+                  "text": "衝啊！",
+                  "image": "",
+                  "style": "impact",
+                  "delay_sec": 0.2,
+                  "x": 0.84,
+                  "y": 0.54,
+                  "angle_deg": -14.0
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "id": "opening_cg_launch",
+          "kind": "full_cg",
+          "duration_sec": 2.6,
+          "bg_theme": "dark",
+          "zoom_start": 1.02,
+          "zoom_end": 1.12,
+          "shake_amp": 3.5,
+          "speed_lines": true,
+          "color_shift": "jojo_purple",
+          "cg_layers": [
+            {
+              "image": "assets/cutscenes/opening/p2_4.png",
+              "parallax": 0.0,
+              "start_x": 0.0,
+              "end_x": 0.0
+            }
+          ],
+          "dialogues": [
+            {
+              "speaker": "主角",
+              "bubble_style": "jagged",
+              "text": "全速衝出椰林大道——目標，桃園國際機場！",
+              "delay_sec": 0.2,
+              "x": 0.5,
+              "y": 0.85
+            }
+          ],
+          "sfx_cues": [
+            {
+              "text": "轟轟轟轟…",
+              "image": "",
+              "style": "menacing",
+              "delay_sec": 0.15,
+              "x": 0.82,
+              "y": 0.2,
+              "angle_deg": -18.0
+            }
+          ]
+        }
+      ]
+    },
+    "ending_normal": {
+      "title": "大結局：準時送達機場",
+      "nodes": [
+        {
+          "id": "airport_reunion",
+          "kind": "full_cg",
+          "duration_sec": 5.5,
+          "bg_theme": "dark",
+          "on_enter_sfx": "assets/audio/sfx_camera.wav",
+          "zoom_start": 1.0,
+          "zoom_end": 1.07,
+          "shake_amp": 0.0,
+          "speed_lines": false,
+          "color_shift": "warm",
+          "cg_layers": [
+            {
+              "image": "assets/cutscenes/opening/p4_4.png",
+              "parallax": 0.0,
+              "start_x": 0.0,
+              "end_x": 0.0
+            }
+          ],
+          "dialogues": [
+            {
+              "speaker": "好友",
+              "bubble_style": "normal",
+              "text": "你真的趕上了！畢業證書跟合照都在！快，登機前再拍張大合照！",
+              "delay_sec": 0.45,
+              "x": 0.5,
+              "y": 0.84
+            }
+          ],
+          "sfx_cues": [
+            {
+              "text": "卡擦！",
+              "image": "",
+              "style": "impact",
+              "delay_sec": 1.6,
+              "x": 0.8,
+              "y": 0.19,
+              "angle_deg": -12.0
+            }
+          ]
+        }
+      ]
+    },
+    "ending_villain": {
+      "title": "惡棍結局：機場大廳現行犯逮捕",
+      "nodes": [
+        {
+          "id": "airport_arrest",
+          "kind": "full_cg",
+          "duration_sec": 5.5,
+          "bg_theme": "dark",
+          "on_enter_sfx": "assets/audio/siren_loop.wav",
+          "zoom_start": 1.02,
+          "zoom_end": 1.1,
+          "shake_amp": 4.2,
+          "speed_lines": true,
+          "color_shift": "siren_redblue",
+          "cg_layers": [
+            {
+              "image": "assets/cutscenes/opening/p4_3.png",
+              "parallax": 0.0,
+              "start_x": 0.0,
+              "end_x": 0.0
+            },
+            {
+              "image": "assets/sprites/obs_police_pursuit.png",
+              "parallax": 0.25,
+              "start_x": 0.35,
+              "end_x": 0.12
+            }
+          ],
+          "dialogues": [
+            {
+              "speaker": "警方",
+              "bubble_style": "jagged",
+              "text": "帆布包是送到了，但沿路罰單破表還衝進航廈——雙手抱頭跟我們回警局作筆錄！",
+              "delay_sec": 0.45,
+              "x": 0.5,
+              "y": 0.84
+            }
+          ],
+          "sfx_cues": [
+            {
+              "text": "MENACING",
+              "image": "",
+              "style": "menacing",
+              "delay_sec": 0.25,
+              "x": 0.8,
+              "y": 0.22,
+              "angle_deg": -20.0
+            },
+            {
+              "text": "逮捕！",
+              "image": "",
+              "style": "impact",
+              "delay_sec": 1.3,
+              "x": 0.2,
+              "y": 0.24,
+              "angle_deg": 14.0
+            }
+          ]
+        }
+      ]
+    }
+  }
+}

@@ -21,7 +21,8 @@ void drawMenuParallaxBg(
     bool useMenuImage,
     float W,
     float H,
-    float timeSec
+    float timeSec,
+    Vector2 mousePos
 ) {
     const Texture2D* bgTex = (useMenuImage && !bgCfg.menuImage.empty())
         ? assets.getTexture(bgCfg.menuImage, false) : nullptr;
@@ -33,7 +34,7 @@ void drawMenuParallaxBg(
     } else {
         DrawRectangleGradientV(0, 0, static_cast<int>(W), static_cast<int>(H), Color{9, 13, 22, 255}, Color{30, 41, 59, 255});
     }
-    const Vector2 m = GetMousePosition();
+    const Vector2 m = mousePos;
     const float ox = -((m.x / W) - 0.5f) * 36.0f;
     const float oy = -((m.y / H) - 0.5f) * 18.0f;
     for (int i = -6; i <= 6; ++i) {

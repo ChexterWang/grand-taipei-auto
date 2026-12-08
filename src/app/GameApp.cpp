@@ -47,6 +47,10 @@ GameApp::~GameApp() {
     if (!initialized_) return;
     ctx_.scenes.shutdown();
     ctx_.audio.shutdown();
+    if (virtualCanvas_.id != 0) {
+        UnloadRenderTexture(virtualCanvas_);
+        virtualCanvas_ = RenderTexture2D{};
+    }
     ctx_.assets.unloadAll();
     rlImGuiShutdown();
     CloseWindow();
@@ -99,6 +103,17 @@ void GameApp::init() {
     rlImGuiSetLoadFontsCallback(loadImGuiDefaultFont);
     rlImGuiSetup(true);
 
+    virtualCanvas_ = LoadRenderTexture(ctx_.cfg.viewport.width, ctx_.cfg.viewport.height);
+    if (virtualCanvas_.id != 0) {
+        SetTextureFilter(virtualCanvas_.texture, TEXTURE_FILTER_BILINEAR);
+    }
+    ctx_.viewportScale = render::computeViewportScale(
+        static_cast<float>(GetScreenWidth()),
+        static_cast<float>(GetScreenHeight()),
+        ctx_.viewportW(),
+        ctx_.viewportH()
+    );
+
     initFonts();
     ctx_.audio.init("assets/audio");
 
@@ -125,15 +140,44 @@ void GameApp::run() {
         scenes::IScene* active = ctx_.scenes.active();
         if (!active) break;
 
+        if (IsKeyPressed(KEY_F11)) {
+            ToggleBorderlessWindowed();
+        }
+        ctx_.viewportScale = render::computeViewportScale(
+            static_cast<float>(GetScreenWidth()),
+            static_cast<float>(GetScreenHeight()),
+            ctx_.viewportW(),
+            ctx_.viewportH()
+        );
+
         if (active->allowMuteHotkey() && IsKeyPressed(KEY_M)) {
             ctx_.audio.toggleMute();
         }
 
         active->update(rawDt);
 
-        BeginDrawing();
-        ClearBackground(Color{9, 13, 22, 255});
-        active->render();
+        if (virtualCanvas_.id != 0) {
+            BeginTextureMode(virtualCanvas_);
+            ClearBackground(Color{9, 13, 22, 255});
+            active->render();
+            EndTextureMode();
+
+            BeginDrawing();
+            ClearBackground(BLACK);
+            const auto& vs = ctx_.viewportScale;
+            DrawTexturePro(
+                virtualCanvas_.texture,
+                Rectangle{0.0f, 0.0f, static_cast<float>(virtualCanvas_.texture.width), -static_cast<float>(virtualCanvas_.texture.height)},
+                Rectangle{vs.dst.x, vs.dst.y, vs.dst.w, vs.dst.h},
+                Vector2{0.0f, 0.0f},
+                0.0f,
+                WHITE
+            );
+        } else {
+            BeginDrawing();
+            ClearBackground(Color{9, 13, 22, 255});
+            active->render();
+        }
 
         rlImGuiBegin();
         active->renderImGui();

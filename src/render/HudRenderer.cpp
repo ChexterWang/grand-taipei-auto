@@ -1,4 +1,5 @@
 #include "render/HudRenderer.hpp"
+#include "core/Easing.hpp"
 #include <algorithm>
 #include <cmath>
 #include <string>
@@ -40,6 +41,7 @@ Color logToneColor(sim::LogTagTone tone) {
 
 bool uiButton(
     const Font& font,
+    Vector2 mousePos,
     Rectangle rect,
     const char* label,
     Color bg,
@@ -47,7 +49,7 @@ bool uiButton(
     Color textCol,
     float fontSize
 ) {
-    const Vector2 mouse = GetMousePosition();
+    const Vector2 mouse = mousePos;
     const bool hover = CheckCollisionPointRec(mouse, rect);
     const Color fill = hover ? ColorBrightness(bg, 0.22f) : bg;
     DrawRectangleRounded(rect, 0.18f, 8, fill);
@@ -409,6 +411,7 @@ void drawHelpOverlay(
     assets::AssetManager& assets,
     float W,
     float H,
+    Vector2 mousePos,
     bool isInGamePause,
     bool& outClose,
     bool& outReturnToMenu,
@@ -464,19 +467,71 @@ void drawHelpOverlay(
     drawIconRow("assets/sprites/item_guai_guai.png", panel.y + 212, "綠色乖乖（自動護盾 +1）", "抵銷一次公車／貨車致命撞擊", Color{74, 222, 128, 255});
     drawIconRow("assets/sprites/obs_police_pursuit.png", panel.y + 310, "追捕校警（超車攔截者）", "超速或惡棍連撞會引來追捕，需甩開！", Color{251, 113, 133, 255});
 
-    if (uiButton(assets.uiFont(), Rectangle{panel.x + 32, panel.y + panel.height - 76, 260, 52},
+    if (uiButton(assets.uiFont(), mousePos, Rectangle{panel.x + 32, panel.y + panel.height - 76, 260, 52},
                  isInGamePause ? "繼續遊戲 [H / Esc]" : "返回主選單 [Esc]", Color{2, 132, 199, 255}, SKYBLUE, WHITE, 21)) {
         outClose = true;
     }
     if (isInGamePause) {
-        if (uiButton(assets.uiFont(), Rectangle{panel.x + 314, panel.y + panel.height - 76, 220, 52},
+        if (uiButton(assets.uiFont(), mousePos, Rectangle{panel.x + 314, panel.y + panel.height - 76, 220, 52},
                      "重新開始", Color{180, 83, 9, 245}, GOLD, WHITE, 21)) {
             outRestart = true;
         }
-        if (uiButton(assets.uiFont(), Rectangle{panel.x + 554, panel.y + panel.height - 76, 220, 52},
+        if (uiButton(assets.uiFont(), mousePos, Rectangle{panel.x + 554, panel.y + panel.height - 76, 220, 52},
                      "放棄並回選關", Color{190, 18, 60, 240}, Color{251, 113, 133, 255}, WHITE, 20)) {
             outReturnToMenu = true;
         }
+    }
+}
+
+void drawRaceCountdownOverlay(
+    assets::AssetManager& assets,
+    float viewportW,
+    float viewportH,
+    float raceCountdownSec,
+    float goBannerSec) {
+    if (raceCountdownSec <= 0.0f && goBannerSec <= 0.0f) return;
+
+    if (raceCountdownSec > 0.0f) {
+        DrawRectangle(0, 0, static_cast<int>(viewportW), static_cast<int>(viewportH), Fade(BLACK, 0.34f));
+        const int digit = std::clamp(static_cast<int>(std::ceil(raceCountdownSec)), 1, 3);
+        const float frac = raceCountdownSec - std::floor(raceCountdownSec); // 1 -> 0
+        const float pop = 0.85f + 0.35f * core::easeOutBack(1.0f - frac);
+
+        // Racing start light bar (3 red lights)
+        const float barW = 240.0f, barH = 68.0f;
+        const Rectangle lightBar{viewportW * 0.5f - barW * 0.5f, viewportH * 0.5f - 175.0f, barW, barH};
+        DrawRectangleRounded(lightBar, 0.25f, 8, Color{15, 23, 42, 235});
+        DrawRectangleRoundedLinesEx(lightBar, 0.25f, 8, 2.5f, Color{148, 163, 184, 220});
+        const int litCount = 4 - digit; // 3 -> 1 light, 2 -> 2 lights, 1 -> 3 lights
+        for (int l = 0; l < 3; ++l) {
+            const Vector2 c{lightBar.x + 52.0f + l * 68.0f, lightBar.y + barH * 0.5f};
+            const bool lit = (l < litCount);
+            DrawCircleV(c, 19.0f, lit ? Color{239, 68, 68, 255} : Color{51, 65, 85, 255});
+            if (lit) DrawCircleLines(static_cast<int>(c.x), static_cast<int>(c.y), 22.0f, Fade(RED, 0.55f));
+        }
+
+        const std::string numTxt = TextFormat("%d", digit);
+        const float fontSize = 148.0f * pop;
+        const Vector2 numSz = MeasureTextEx(assets.uiFont(), numTxt.c_str(), fontSize, 2.0f);
+        DrawTextEx(assets.uiFont(), numTxt.c_str(),
+                   Vector2{(viewportW - numSz.x) * 0.5f + 4.0f, (viewportH - numSz.y) * 0.5f - 12.0f + 4.0f},
+                   fontSize, 2.0f, Fade(BLACK, 0.65f));
+        DrawTextEx(assets.uiFont(), numTxt.c_str(),
+                   Vector2{(viewportW - numSz.x) * 0.5f, (viewportH - numSz.y) * 0.5f - 12.0f},
+                   fontSize, 2.0f, digit == 1 ? Color{251, 113, 133, 255} : GOLD);
+
+        const char* subTxt = "準備起跑...";
+        const Vector2 subSz = MeasureTextEx(assets.uiFont(), subTxt, 24, 1.0f);
+        DrawTextEx(assets.uiFont(), subTxt, Vector2{(viewportW - subSz.x) * 0.5f, viewportH * 0.5f + 98.0f}, 24, 1.0f, WHITE);
+    } else {
+        const float t = 1.0f - std::clamp(goBannerSec / 0.65f, 0.0f, 1.0f);
+        const float alpha = 1.0f - t;
+        const float fontSize = 132.0f * (1.0f + 0.18f * t);
+        const char* goTxt = "GO!";
+        const Vector2 goSz = MeasureTextEx(assets.uiFont(), goTxt, fontSize, 2.0f);
+        DrawTextEx(assets.uiFont(), goTxt,
+                   Vector2{(viewportW - goSz.x) * 0.5f, (viewportH - goSz.y) * 0.5f - 20.0f},
+                   fontSize, 2.0f, Fade(Color{74, 222, 128, 255}, alpha));
     }
 }
 

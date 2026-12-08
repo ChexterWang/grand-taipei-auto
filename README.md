@@ -10,7 +10,7 @@
 - **完整 Help 系統、情境動態提示與 4 步驟教學／練習模式（`TutorialSystem`）**：
   - 首頁新增 **`教學與練習模式 [T]`**（不扣血、不計排名，手把手帶你實戰換道 → 飄移加速 → 大聲公震飛並排校警 → 紅燈停讓）與 **`操作與道具說明 [H]`** 圖文指南。
   - 遊戲中隨時按 **`[H]`** 或 **`[Esc]`** 暫停查閱操作與道具說明；校警逼近且持有大聲公時，車頭上方自動跳出閃爍金框提示按下 `[Space]`。
-- **繁體中文零缺字與 C1 連續彎道**：內建單檔 `NotoSansTC-Bold.ttf`（約 7000 字的子集字型：Big5 常用字加標點符號，由 Windows 內建的 Noto Sans TC 可變字型以 `tools/build_font_subset.py` 取 Bold 後產生，授權 SIL OFL 1.1；已移除過時的 `rlImGuiReloadFonts()`）。新增中文字串後請跑 `uv run python -I tools/check_charset.py . --fix`：它會檢查字集與字型檔是否都有該字，字型有、只是沒進 `ui_charset.txt` 的字會自動補進去與 64 切片 OutRun 逐帶二次積分彎道，搭配 36 項純 C++17 無頭單元測試。
+- **繁體中文零缺字與 C1 連續彎道**：內建單檔 `NotoSansTC-Bold.ttf`（約 7000 字的子集字型：Big5 常用字加標點符號，由 Windows 內建的 Noto Sans TC 可變字型以 `tools/build_font_subset.py` 取 Bold 後產生，授權 SIL OFL 1.1；已移除過時的 `rlImGuiReloadFonts()`）。新增中文字串後請跑 `uv run python -I tools/check_charset.py . --fix`：它會檢查字集與字型檔是否都有該字，字型有、只是沒進 `ui_charset.txt` 的字會自動補進去與 64 切片 OutRun 逐帶二次積分彎道，搭配 38 項純 C++17 無頭單元測試。
 
 ## 2. 一鍵建置與啟動
 ```bash

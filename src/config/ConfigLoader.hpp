@@ -23,6 +23,18 @@ public:
 
     const std::filesystem::path& path() const { return path_; }
 
+    /// Parse cutscenes JSON text directly (headless-testable).
+    static bool parseCutscenesJson(
+        const std::string& jsonText,
+        std::unordered_map<std::string, CutsceneSequenceDef>& outCutscenes,
+        std::string& outError);
+
+    /// Load cutscenes.json from disk.
+    static bool loadCutscenesFromFile(
+        const std::filesystem::path& path,
+        std::unordered_map<std::string, CutsceneSequenceDef>& outCutscenes,
+        std::string& outError);
+
 private:
     std::filesystem::path path_;
     std::filesystem::file_time_type lastWriteTime_{};

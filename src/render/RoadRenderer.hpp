@@ -25,7 +25,8 @@ void drawMenuParallaxBg(
     bool useMenuImage,
     float viewportW,
     float viewportH,
-    float timeSec
+    float timeSec,
+    Vector2 mousePos
 );
 
 bool drawSkyBands(

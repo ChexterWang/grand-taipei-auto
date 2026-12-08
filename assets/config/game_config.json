@@ -34,11 +34,11 @@
     "centrifugal_factor": 0.52,
     "drift": {
       "speed_retention": 0.88,
-      "tier1_blue_sec": 0.40,
+      "tier1_blue_sec": 0.4,
       "tier1_boost_kmh": 18.0,
-      "tier2_orange_sec": 0.90,
+      "tier2_orange_sec": 0.9,
       "tier2_boost_kmh": 28.0,
-      "tier3_pink_sec": 1.40,
+      "tier3_pink_sec": 1.4,
       "tier3_boost_kmh": 40.0
     }
   },
@@ -354,6 +354,21 @@
         "portrait": "assets/sprites/portrait_uncle_shuiyuan.png",
         "headline": "椰林大道限速 30 km/h！",
         "meme_text": "這裡連腳踏車都騎得比你快，看到斑馬線記得停下來禮讓呆萌校貓與藍鵲！"
+      },
+      "standby_sec": 3.0,
+      "standby_meme_image": "",
+      "pursuer": {
+        "name": "水源阿伯",
+        "role": "校園交通糾察追捕者",
+        "portrait": "assets/sprites/portrait_uncle_shuiyuan.png",
+        "tagline": "「車停好！校內限速 30 公里！」"
+      },
+      "boss": {
+        "name": "魷魚同學",
+        "title": "田徑隊王牌跑者（大魔王）",
+        "sprite": "assets/sprites/bosses/boss_stage1_silhouette.png",
+        "silhouette_in_intro": true,
+        "threat_text": "前方出現黑色剪影高速奔襲中！"
       }
     },
     {
@@ -438,6 +453,21 @@
         "portrait": "assets/sprites/portrait_uncle_shuiyuan.png",
         "headline": "小心『花盆路霸』與『突開車門』！",
         "meme_text": "右側車道常常被違停貨車跟花盆佔滿，記得看上方 4 線道 GPS 提早切車道！"
+      },
+      "standby_sec": 3.0,
+      "standby_meme_image": "",
+      "pursuer": {
+        "name": "北市交通大隊",
+        "role": "都會區高速警車追捕者",
+        "portrait": "assets/sprites/obs_police_pursuit.png",
+        "tagline": "「前方車輛靠邊停，違規照相已啟動！」"
+      },
+      "boss": {
+        "name": "市長候選人宣傳車",
+        "title": "跨線拜票大魔王",
+        "sprite": "assets/sprites/bosses/boss_stage2_silhouette.png",
+        "silhouette_in_intro": true,
+        "threat_text": "凍蒜廣播穿透車窗，雙車道強勢逼近！"
       }
     },
     {
@@ -522,6 +552,21 @@
         "portrait": "assets/sprites/portrait_uncle_shuiyuan.png",
         "headline": "山道連續 S 彎：長按 [Shift] 飄移對抗離心力！",
         "meme_text": "過彎時按住 Shift 集滿粉紅火花放開，即可獲得瞬間加速！"
+      },
+      "standby_sec": 3.0,
+      "standby_meme_image": "",
+      "pursuer": {
+        "name": "北宜區間測速警車",
+        "role": "山道追捕者",
+        "portrait": "assets/sprites/obs_police_pursuit.png",
+        "tagline": "「彎道超速＋跨越雙黃線，鳴笛追擊！」"
+      },
+      "boss": {
+        "name": "台灣黑熊",
+        "title": "山林霸主大魔王",
+        "sprite": "assets/sprites/bosses/boss_stage3_silhouette.png",
+        "silhouette_in_intro": true,
+        "threat_text": "濃霧深處傳來沉重低吼！"
       }
     },
     {
@@ -606,6 +651,21 @@
         "portrait": "assets/sprites/portrait_uncle_shuiyuan.png",
         "headline": "終極末日關卡：無速限！純粹求生！",
         "meme_text": "這裡沒有測速照相，但沙塵暴裡居然還是有台大腳踏車跟刷地小車車？！"
+      },
+      "standby_sec": 3.0,
+      "standby_meme_image": "",
+      "pursuer": {
+        "name": "國道鎮暴警車",
+        "role": "終極追捕者",
+        "portrait": "assets/sprites/obs_police_pursuit.png",
+        "tagline": "「通往機場最後防線，全面攔截！」"
+      },
+      "boss": {
+        "name": "機甲巨獸",
+        "title": "沙塵暴終極大魔王",
+        "sprite": "assets/sprites/bosses/boss_stage4_silhouette.png",
+        "silhouette_in_intro": true,
+        "threat_text": "黃沙裂縫中浮現巨大金屬剪影！"
       }
     }
   ],

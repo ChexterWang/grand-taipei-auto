@@ -28,11 +28,13 @@ struct GameContext {
 
     ui::M1DebugState debugUi{};
     sim::RoadGeometry roadGeo{};
+    render::ViewportScale viewportScale{};
     unsigned long long frameNo = 0;
 
     int selectedStageIdx       = 0;
     int leaderboardStageIdx    = 0;
     sim::GameMode selectedMode = sim::GameMode::Normal;
+    bool hasSeenOpeningCutscene = false;
     char playerIdBuf[48]       = {};
 
     // Last completed run summary passed from PlayScene -> ResultScene
@@ -41,6 +43,12 @@ struct GameContext {
 
     float viewportW() const { return static_cast<float>(cfg.viewport.width); }
     float viewportH() const { return static_cast<float>(cfg.viewport.height); }
+
+    Vector2 virtualMousePos() const {
+        const Vector2 raw = GetMousePosition();
+        const auto pt = render::screenToVirtualPoint(viewportScale, raw.x, raw.y);
+        return Vector2{pt.x, pt.y};
+    }
 
     render::BackgroundParams bgParams() const {
         return render::BackgroundParams{

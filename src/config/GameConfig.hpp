@@ -87,6 +87,85 @@ struct TransitionTip {
     std::string memeText;
 };
 
+struct PursuerSpec {
+    std::string name;
+    std::string role;
+    std::string portraitPath;
+    std::string tagline;
+};
+
+struct BossSpec {
+    std::string name;
+    std::string title;
+    std::string spritePath;
+    bool silhouetteInIntro = true;
+    std::string threatText;
+};
+
+struct CutsceneDialogueLine {
+    std::string speaker;
+    std::string bubbleStyle = "normal"; // "normal" | "jagged" | "whisper"
+    std::string text;
+    float delaySec = 0.20f;
+    float xNorm    = 0.50f;
+    float yNorm    = 0.78f;
+};
+
+struct CutsceneSfxCue {
+    std::string text;       // e.g. "轟轟轟轟…" or "MENACING"
+    std::string imagePath;  // optional pre-rendered transparent PNG
+    std::string style = "menacing"; // "menacing" | "rumble" | "impact"
+    float delaySec = 0.15f;
+    float xNorm    = 0.75f;
+    float yNorm    = 0.25f;
+    float angleDeg = -18.0f;
+};
+
+struct CutscenePanelDef {
+    std::string imagePath;
+    float xNorm    = 0.0f;
+    float yNorm    = 0.0f;
+    float wNorm    = 0.5f;
+    float hNorm    = 0.5f;
+    float enterSec = 0.0f;
+    std::string enterFx = "slide"; // "slide" | "pop" | "fade" | "cut"
+    std::vector<CutsceneDialogueLine> dialogues;
+    std::vector<CutsceneSfxCue> sfxCues;
+};
+
+struct CutsceneLayerDef {
+    std::string imagePath;
+    float parallax = 0.0f;
+    float startX   = 0.0f;
+    float endX     = 0.0f;
+};
+
+struct CutsceneNodeDef {
+    std::string id;
+    std::string kind = "comic_4panel"; // "comic_4panel" | "full_cg"
+    float durationSec = 4.0f;
+    std::string bgTheme = "dark";      // "white" | "dark"
+    std::string bgmPath;
+    std::string onEnterSfx;
+    // comic_4panel fields
+    std::vector<CutscenePanelDef> panels;
+    // full_cg fields
+    std::vector<CutsceneLayerDef> cgLayers;
+    float zoomStart    = 1.0f;
+    float zoomEnd      = 1.08f;
+    float shakeAmp     = 0.0f;
+    bool speedLines    = false;
+    std::string colorShift = "none"; // "none" | "warm" | "jojo_purple" | "siren_redblue"
+    std::vector<CutsceneDialogueLine> dialogues;
+    std::vector<CutsceneSfxCue> sfxCues;
+};
+
+struct CutsceneSequenceDef {
+    std::string id;
+    std::string title;
+    std::vector<CutsceneNodeDef> nodes;
+};
+
 /// 天空色帶的一段：y = 該段「頂端」在天空高度中的比例（0..1，需遞增），
 /// 段底由下一段的 y 決定，最後一段延伸到地平線。
 /// 用色帶取代平滑漸層/圖檔，才能做出「極小色版＋階梯色帶」的質感（見 docs/MISTRIA_STYLE_GUIDE.md）。
@@ -147,6 +226,10 @@ struct StageDef {
     float bulletRate        = 0.45f;
     std::vector<StageSegmentDef> trackSegments;
     TransitionTip tip;
+    float standbySec = 3.0f;
+    std::string standbyMemeImage;
+    PursuerSpec pursuer;
+    BossSpec boss;
 };
 
 struct GameConfig {
@@ -163,6 +246,7 @@ struct GameConfig {
     std::vector<ObstacleDef> softObstacles;
     std::vector<ObstacleDef> hardObstacles;
     std::vector<StageDef> stages;
+    std::unordered_map<std::string, CutsceneSequenceDef> cutscenes;
 
     const ObstacleDef* findObstacle(const std::string& id) const {
         for (const auto& o : softObstacles) if (o.id == id) return &o;
@@ -181,6 +265,11 @@ struct GameConfig {
     const std::vector<SkylineLayer>* findSkyline(const std::string& theme) const {
         const auto it = skylines.find(theme);
         return it != skylines.end() ? &it->second : nullptr;
+    }
+
+    const CutsceneSequenceDef* findCutscene(const std::string& id) const {
+        const auto it = cutscenes.find(id);
+        return it != cutscenes.end() ? &it->second : nullptr;
     }
 };
 

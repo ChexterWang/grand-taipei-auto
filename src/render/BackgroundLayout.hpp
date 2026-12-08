@@ -7,6 +7,40 @@
 namespace gta::render {
 
 struct RectF { float x = 0, y = 0, w = 0, h = 0; };
+struct Point2F { float x = 0, y = 0; };
+
+/// 虛擬解析度（預設 1280×720）等比縮放至實體視窗的排版結果（維持長寬比，非 16:9 補黑邊）。
+struct ViewportScale {
+    float virtualW = 1280.0f;
+    float virtualH = 720.0f;
+    float scale    = 1.0f;
+    RectF dst{0.0f, 0.0f, 1280.0f, 720.0f};
+};
+
+inline ViewportScale computeViewportScale(float windowW, float windowH,
+                                          float virtualW = 1280.0f, float virtualH = 720.0f) {
+    ViewportScale v{};
+    v.virtualW = (virtualW > 0.0f) ? virtualW : 1280.0f;
+    v.virtualH = (virtualH > 0.0f) ? virtualH : 720.0f;
+    if (windowW <= 0.0f || windowH <= 0.0f) {
+        v.scale = 1.0f;
+        v.dst   = {0.0f, 0.0f, v.virtualW, v.virtualH};
+        return v;
+    }
+    v.scale = std::min(windowW / v.virtualW, windowH / v.virtualH);
+    const float dstW = v.virtualW * v.scale;
+    const float dstH = v.virtualH * v.scale;
+    v.dst = {(windowW - dstW) * 0.5f, (windowH - dstH) * 0.5f, dstW, dstH};
+    return v;
+}
+
+/// 將實體視窗座標（如 GetMousePosition）反算為虛擬畫布座標，並夾限於 [0, virtualW] × [0, virtualH]。
+inline Point2F screenToVirtualPoint(const ViewportScale& v, float screenX, float screenY) {
+    const float invScale = (v.scale > 1e-6f) ? (1.0f / v.scale) : 1.0f;
+    const float vx = std::clamp((screenX - v.dst.x) * invScale, 0.0f, v.virtualW);
+    const float vy = std::clamp((screenY - v.dst.y) * invScale, 0.0f, v.virtualH);
+    return Point2F{vx, vy};
+}
 
 /// 天空繪製視窗：src 給 DrawTexturePro 的來源矩形，dst 為目標矩形。
 /// tiled=true 時 src.x + src.w 可能超過 texW，繪製端需讓該紋理設為 REPEAT，一次繪製即可。

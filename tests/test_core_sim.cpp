@@ -19,6 +19,7 @@
 #include <vector>
 
 #include "config/ConfigLoader.hpp"
+#include "core/CutsceneTimeline.hpp"
 #include "render/BackgroundLayout.hpp"
 #include "render/ScorePopup.hpp"
 #include <functional>
@@ -1401,12 +1402,77 @@ void testCustomExceptionHierarchy() {
     CHECK(caughtBase);
 }
 
+void testViewportScaleAndVirtualMouse() {
+    // 1. Native 1280x720 -> 1:1
+    const auto native = gta::render::computeViewportScale(1280.0f, 720.0f);
+    CHECK(std::abs(native.scale - 1.0f) < 1e-5f);
+    CHECK(std::abs(native.dst.x) < 1e-5f && std::abs(native.dst.y) < 1e-5f);
+    CHECK(std::abs(native.dst.w - 1280.0f) < 1e-4f && std::abs(native.dst.h - 720.0f) < 1e-4f);
+
+    // 2. Fullscreen 16:9 (1920x1080) -> exact 1.5x, zero bars
+    const auto fhd = gta::render::computeViewportScale(1920.0f, 1080.0f);
+    CHECK(std::abs(fhd.scale - 1.5f) < 1e-5f);
+    CHECK(std::abs(fhd.dst.x) < 1e-5f && std::abs(fhd.dst.y) < 1e-5f);
+    const auto fhdCenter = gta::render::screenToVirtualPoint(fhd, 960.0f, 540.0f);
+    CHECK(std::abs(fhdCenter.x - 640.0f) < 1e-4f && std::abs(fhdCenter.y - 360.0f) < 1e-4f);
+
+    // 3. Ultrawide 21:9 (2560x1080) -> pillarbox, 320px black bar each side
+    const auto uw = gta::render::computeViewportScale(2560.0f, 1080.0f);
+    CHECK(std::abs(uw.scale - 1.5f) < 1e-5f);
+    CHECK(std::abs(uw.dst.x - 320.0f) < 1e-4f && std::abs(uw.dst.y) < 1e-5f);
+    const auto uwLeftBar = gta::render::screenToVirtualPoint(uw, 100.0f, 540.0f);
+    CHECK(std::abs(uwLeftBar.x - 0.0f) < 1e-4f && std::abs(uwLeftBar.y - 360.0f) < 1e-4f);
+    const auto uwCenter = gta::render::screenToVirtualPoint(uw, 1280.0f, 540.0f);
+    CHECK(std::abs(uwCenter.x - 640.0f) < 1e-4f && std::abs(uwCenter.y - 360.0f) < 1e-4f);
+
+    // 4. 4:3 (1024x768) -> letterbox, 96px black bar top/bottom
+    const auto r43 = gta::render::computeViewportScale(1024.0f, 768.0f);
+    CHECK(std::abs(r43.scale - 0.8f) < 1e-5f);
+    CHECK(std::abs(r43.dst.x) < 1e-5f && std::abs(r43.dst.y - 96.0f) < 1e-4f);
+    const auto r43BotRight = gta::render::screenToVirtualPoint(r43, 1024.0f, 672.0f);
+    CHECK(std::abs(r43BotRight.x - 1280.0f) < 1e-3f && std::abs(r43BotRight.y - 720.0f) < 1e-3f);
+
+    // 5. Degenerate minimized window (0x0) -> safe fallback without NaN/div0
+    const auto zero = gta::render::computeViewportScale(0.0f, 0.0f);
+    CHECK(std::abs(zero.scale - 1.0f) < 1e-5f);
+}
+
 } // namespace
 
+
+void testCutsceneTimelineAndEndingBranch() {
+    using namespace gta;
+    const auto before = core::evaluatePanelAnim(0.2f, 0.5f, "slide", 0, 1280.0f);
+    CHECK(!before.visible);
+    const auto doneL = core::evaluatePanelAnim(0.90f, 0.5f, "slide", 0, 1280.0f, 0.30f);
+    CHECK(doneL.visible);
+    CHECK(std::abs(doneL.offsetX) < 1e-4f);
+    CHECK(std::abs(doneL.alpha - 1.0f) < 1e-4f);
+
+    const auto popDone = core::evaluatePanelAnim(0.90f, 0.5f, "pop", 3, 1280.0f, 0.30f);
+    CHECK(popDone.visible);
+    CHECK(std::abs(popDone.scale - 1.0f) < 1e-4f);
+
+    config::CutsceneSequenceDef seq;
+    seq.id = "opening";
+    config::CutsceneNodeDef n0; n0.id = "g1"; n0.durationSec = 4.0f;
+    config::CutsceneNodeDef n1; n1.id = "g2"; n1.durationSec = 3.0f;
+    seq.nodes = {n0, n1};
+    const auto s0 = core::evaluateSequenceAt(seq, 0.05f, 0.3f, 0.3f);
+    CHECK(!s0.finished);
+    CHECK(s0.nodeIndex == 0);
+    CHECK(std::abs(s0.pageAlpha - 1.0f) < 1e-4f);
+    CHECK(std::abs(core::nodeStartTimeSec(seq, 1) - 4.0f) < 1e-4f);
+    CHECK(core::evaluateSequenceAt(seq, 7.1f, 0.3f, 0.3f).finished);
+
+    CHECK(core::resolveEndingCutsceneId(0, 4, sim::RunOutcome::Completed, sim::GameMode::Normal).empty());
+    CHECK(core::resolveEndingCutsceneId(3, 4, sim::RunOutcome::Caught, sim::GameMode::Villain).empty());
+    CHECK(core::resolveEndingCutsceneId(3, 4, sim::RunOutcome::Completed, sim::GameMode::Normal) == "ending_normal");
+    CHECK(core::resolveEndingCutsceneId(3, 4, sim::RunOutcome::Completed, sim::GameMode::Villain) == "ending_villain");
+}
+
 #ifdef USE_DOCTEST
-TEST_CASE("FixedPool<T, N> zero-heap template pool (M4.5)") { testFixedPoolTemplate(); }
-TEST_CASE("RoadCoord & LeaderboardEntry operator overloading (M4.5)") { testRoadCoordAndLeaderboardOperators(); }
-TEST_CASE("Custom GameException inheritance hierarchy (M4.5)") { testCustomExceptionHierarchy(); }
+TEST_CASE("CutsceneTimelineAndEndingBranch") { testCutsceneTimelineAndEndingBranch(); }
 TEST_CASE("FixedTimestep accumulator") { testFixedTimestep(); }
 TEST_CASE("UTF-8 CJK codepoint collector") { testUtf8Codepoints(); }
 TEST_CASE("OutRun projection & quadratic curve") { testProjectionAndCurve(); }
@@ -1440,6 +1506,70 @@ TEST_CASE("skylineTileOffsets wraps scroll and always covers the viewport") { te
 TEST_CASE("skyline layers parse, bad layers dropped, unknown theme returns nullptr") { testSkylineConfigParse(); }
 TEST_CASE("skylineFillTriangles fills under the outline without spilling above it") { testSkylineFillTriangles(); }
 TEST_CASE("StageDef/BackgroundConfig image fields parse and default to empty") { testBackgroundConfigParse(); }
+TEST_CASE("FixedPool<T, N> zero-heap template pool (M4.5)") { testFixedPoolTemplate(); }
+TEST_CASE("RoadCoord & LeaderboardEntry operator overloading (M4.5)") { testRoadCoordAndLeaderboardOperators(); }
+TEST_CASE("Custom GameException inheritance hierarchy (M4.5)") { testCustomExceptionHierarchy(); }
+TEST_CASE("ViewportScale letterbox/pillarbox scaling and coordinate mapping") {
+    using doctest::Approx;
+    using gta::render::computeViewportScale;
+    using gta::render::screenToVirtualPoint;
+
+    SUBCASE("Native 16:9 (1280x720) -> 1:1 scale, zero offset") {
+        const auto native = computeViewportScale(1280.0f, 720.0f);
+        CHECK(native.scale == Approx(1.0f).epsilon(1e-5f));
+        CHECK(native.dst.x == Approx(0.0f).epsilon(1e-5f));
+        CHECK(native.dst.y == Approx(0.0f).epsilon(1e-5f));
+        CHECK(native.dst.w == Approx(1280.0f).epsilon(1e-4f));
+        CHECK(native.dst.h == Approx(720.0f).epsilon(1e-4f));
+    }
+
+    SUBCASE("Full HD 16:9 (1920x1080) -> 1.5x scale, zero offset") {
+        const auto fhd = computeViewportScale(1920.0f, 1080.0f);
+        CHECK(fhd.scale == Approx(1.5f).epsilon(1e-5f));
+        CHECK(fhd.dst.x == Approx(0.0f).epsilon(1e-5f));
+        CHECK(fhd.dst.y == Approx(0.0f).epsilon(1e-5f));
+
+        const auto fhdCenter = screenToVirtualPoint(fhd, 960.0f, 540.0f);
+        CHECK(fhdCenter.x == Approx(640.0f).epsilon(1e-4f));
+        CHECK(fhdCenter.y == Approx(360.0f).epsilon(1e-4f));
+    }
+
+    SUBCASE("Ultrawide 21:9 (2560x1080) -> 1.5x scale, horizontal pillarbox") {
+        const auto uw = computeViewportScale(2560.0f, 1080.0f);
+        CHECK(uw.scale == Approx(1.5f).epsilon(1e-5f));
+        CHECK(uw.dst.x == Approx(320.0f).epsilon(1e-4f));
+        CHECK(uw.dst.y == Approx(0.0f).epsilon(1e-5f));
+
+        // 左側黑邊內點擊會被 std::clamp 夾限在虛擬座標左緣 x = 0
+        const auto uwLeftBar = screenToVirtualPoint(uw, 100.0f, 540.0f);
+        CHECK(uwLeftBar.x == Approx(0.0f).epsilon(1e-4f));
+        CHECK(uwLeftBar.y == Approx(360.0f).epsilon(1e-4f));
+
+        // 畫面正中央 (1280, 540) 映射回虛擬中心 (640, 360)
+        const auto uwCenter = screenToVirtualPoint(uw, 1280.0f, 540.0f);
+        CHECK(uwCenter.x == Approx(640.0f).epsilon(1e-4f));
+        CHECK(uwCenter.y == Approx(360.0f).epsilon(1e-4f));
+    }
+
+    SUBCASE("Standard 4:3 (1280x960) -> 0.8x scale, vertical letterbox") {
+        // 註：1280x960 時 scale = min(1280/1280=1.0, 960/720=1.333) = 1.0；
+        // 若 scale = 0.8f 且 dst.y = 96.0f，對應的實體視窗為 1024x768 (1024/1280 = 0.8, (768 - 576)/2 = 96)
+        const auto r43 = computeViewportScale(1024.0f, 768.0f);
+        CHECK(r43.scale == Approx(0.8f).epsilon(1e-5f));
+        CHECK(r43.dst.x == Approx(0.0f).epsilon(1e-5f));
+        CHECK(r43.dst.y == Approx(96.0f).epsilon(1e-4f));
+
+        // 點擊下方黑邊區域會被夾限在虛擬右下角 (1280, 720)
+        const auto r43BotRight = screenToVirtualPoint(r43, 1024.0f, 768.0f);
+        CHECK(r43BotRight.x == Approx(1280.0f).epsilon(1e-3f));
+        CHECK(r43BotRight.y == Approx(720.0f).epsilon(1e-3f));
+    }
+
+    SUBCASE("Zero / degenerate window dimensions fallback") {
+        const auto zero = computeViewportScale(0.0f, 0.0f);
+        CHECK(zero.scale == Approx(1.0f).epsilon(1e-5f));
+    }
+}
 #else
 int main() {
     testFixedTimestep();
@@ -1478,7 +1608,9 @@ int main() {
     testFixedPoolTemplate();
     testRoadCoordAndLeaderboardOperators();
     testCustomExceptionHierarchy();
-    std::cout << "[PASS] All 36 M4 pure-C++17 headless unit tests succeeded!\n";
+    testViewportScaleAndVirtualMouse();
+    testCutsceneTimelineAndEndingBranch();
+    std::cout << "[PASS] All 38 pure-C++17 headless unit tests succeeded!\n";
     return 0;
 }
 #endif

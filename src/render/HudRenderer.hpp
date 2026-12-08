@@ -23,6 +23,7 @@ struct GpsMarker {
 
 bool uiButton(
     const Font& font,
+    Vector2 mousePos,
     Rectangle rect,
     const char* label,
     Color bg,
@@ -92,11 +93,20 @@ void drawHelpOverlay(
     assets::AssetManager& assets,
     float viewportW,
     float viewportH,
+    Vector2 mousePos,
     bool isInGamePause,
     bool& outClose,
     bool& outReturnToMenu,
     bool& outRestart,
     const char* sessionLine = nullptr
+);
+
+void drawRaceCountdownOverlay(
+    assets::AssetManager& assets,
+    float viewportW,
+    float viewportH,
+    float raceCountdownSec,
+    float goBannerSec
 );
 
 } // namespace gta::render

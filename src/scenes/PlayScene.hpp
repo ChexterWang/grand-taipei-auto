@@ -112,6 +112,9 @@ private:
     bool pendingRestart_    = false;
     bool endingActive_      = false;
     float endingTimer_      = 0.0f;
+    float raceCountdownSec_ = 0.0f;
+    float goBannerSec_      = 0.0f;
+    int lastCountdownDigit_ = 0;
     float spawnTimer_       = 1.2f;
     float crosswalkTimer_   = 11.5f;
     bool isRedLight_        = false;
