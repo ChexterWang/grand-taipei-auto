@@ -54,7 +54,20 @@ private:
     app::GameContext& ctx_;
 };
 
-/// Manual-confirm loading/briefing screen (preserves teammate's C1 UX: no forced auto-start).
+/// 3-second black-screen standby before stage briefing (reserves center space for Tips / Meme).
+class StageStandbyScene final : public IScene {
+public:
+    explicit StageStandbyScene(app::GameContext& ctx) : ctx_(ctx) {}
+    void onEnter() override;
+    void update(float dt) override;
+    void render() override;
+private:
+    app::GameContext& ctx_;
+    float elapsed_  = 0.0f;
+    float duration_ = 3.0f;
+};
+
+/// Manual-confirm loading/briefing screen (no auto-start; player clicks or presses Space to launch).
 class TransitionScene final : public IScene {
 public:
     explicit TransitionScene(app::GameContext& ctx) : ctx_(ctx) {}

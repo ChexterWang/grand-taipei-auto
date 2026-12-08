@@ -63,6 +63,7 @@ add_executable(GrandTaipeiAuto
     src/render/RoadRenderer.cpp
     src/render/HudRenderer.cpp
     src/render/SpriteRenderer.cpp
+    src/scenes/CutsceneScene.cpp
     src/scenes/MenuScenes.cpp
     src/scenes/PlayScene.cpp
     src/ui/DebugPanel.cpp

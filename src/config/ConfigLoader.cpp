@@ -9,6 +9,41 @@ using json = nlohmann::json;
 
 namespace {
 
+std::vector<CutsceneDialogueLine> parseDialogues(const json& arr) {
+    std::vector<CutsceneDialogueLine> out;
+    if (!arr.is_array()) return out;
+    for (const auto& d : arr) {
+        if (!d.is_object()) continue;
+        CutsceneDialogueLine line;
+        line.speaker     = d.value("speaker", "");
+        line.bubbleStyle = d.value("bubble_style", "normal");
+        line.text        = d.value("text", "");
+        line.delaySec    = d.value("delay_sec", 0.20f);
+        line.xNorm       = d.value("x", 0.50f);
+        line.yNorm       = d.value("y", 0.78f);
+        out.push_back(std::move(line));
+    }
+    return out;
+}
+
+std::vector<CutsceneSfxCue> parseSfxCues(const json& arr) {
+    std::vector<CutsceneSfxCue> out;
+    if (!arr.is_array()) return out;
+    for (const auto& s : arr) {
+        if (!s.is_object()) continue;
+        CutsceneSfxCue cue;
+        cue.text      = s.value("text", "");
+        cue.imagePath = s.value("image", "");
+        cue.style     = s.value("style", "menacing");
+        cue.delaySec  = s.value("delay_sec", 0.15f);
+        cue.xNorm     = s.value("x", 0.75f);
+        cue.yNorm     = s.value("y", 0.25f);
+        cue.angleDeg  = s.value("angle_deg", -18.0f);
+        out.push_back(std::move(cue));
+    }
+    return out;
+}
+
 SpriteSpec parseSprite(const json& j) {
     SpriteSpec s;
     s.path   = j.value("path", "");
@@ -224,8 +259,34 @@ bool ConfigLoader::load(GameConfig& outConfig, std::string& outError) {
                     s.tip.headline     = t.value("headline", "");
                     s.tip.memeText     = t.value("meme_text", "");
                 }
+                s.standbySec       = std::max(0.5f, st.value("standby_sec", 3.0f));
+                s.standbyMemeImage = st.value("standby_meme_image", "");
+                if (st.contains("pursuer") && st["pursuer"].is_object()) {
+                    const auto& pr = st["pursuer"];
+                    s.pursuer.name         = pr.value("name", "");
+                    s.pursuer.role         = pr.value("role", "");
+                    s.pursuer.portraitPath = pr.value("portrait", "");
+                    s.pursuer.tagline      = pr.value("tagline", "");
+                } else {
+                    s.pursuer.name         = s.tip.speaker;
+                    s.pursuer.portraitPath = s.tip.portraitPath;
+                }
+                if (st.contains("boss") && st["boss"].is_object()) {
+                    const auto& bs = st["boss"];
+                    s.boss.name              = bs.value("name", "");
+                    s.boss.title             = bs.value("title", "");
+                    s.boss.spritePath        = bs.value("sprite", "");
+                    s.boss.silhouetteInIntro = bs.value("silhouette_in_intro", true);
+                    s.boss.threatText        = bs.value("threat_text", "");
+                }
                 cfg.stages.push_back(std::move(s));
             }
+        }
+
+        const auto cutscenesPath = path_.parent_path() / "cutscenes.json";
+        if (std::filesystem::exists(cutscenesPath)) {
+            std::string csErr;
+            loadCutscenesFromFile(cutscenesPath, cfg.cutscenes, csErr);
         }
 
         outConfig = std::move(cfg);
@@ -295,6 +356,95 @@ bool ConfigLoader::savePhysicsToDisk(const PhysicsConfig& physics, std::string& 
         outError = std::string("JSON save error: ") + e.what();
         return false;
     }
+}
+
+bool ConfigLoader::parseCutscenesJson(
+    const std::string& jsonText,
+    std::unordered_map<std::string, CutsceneSequenceDef>& outCutscenes,
+    std::string& outError) {
+    try {
+        const json root = json::parse(jsonText);
+        std::unordered_map<std::string, CutsceneSequenceDef> parsed;
+        if (!root.contains("sequences") || !root["sequences"].is_object()) {
+            outError = "cutscenes JSON missing 'sequences' object";
+            return false;
+        }
+        for (auto it = root["sequences"].begin(); it != root["sequences"].end(); ++it) {
+            if (!it.value().is_object()) continue;
+            CutsceneSequenceDef seq;
+            seq.id    = it.key();
+            seq.title = it.value().value("title", seq.id);
+            if (it.value().contains("nodes") && it.value()["nodes"].is_array()) {
+                for (const auto& nj : it.value()["nodes"]) {
+                    if (!nj.is_object()) continue;
+                    CutsceneNodeDef node;
+                    node.id          = nj.value("id", "");
+                    node.kind        = nj.value("kind", "comic_4panel");
+                    node.durationSec = std::max(0.2f, nj.value("duration_sec", 4.0f));
+                    node.bgTheme     = nj.value("bg_theme", "dark");
+                    node.bgmPath     = nj.value("bgm", "");
+                    node.onEnterSfx  = nj.value("on_enter_sfx", "");
+                    node.zoomStart   = nj.value("zoom_start", 1.0f);
+                    node.zoomEnd     = nj.value("zoom_end", 1.08f);
+                    node.shakeAmp    = nj.value("shake_amp", 0.0f);
+                    node.speedLines  = nj.value("speed_lines", false);
+                    node.colorShift  = nj.value("color_shift", "none");
+
+                    if (nj.contains("panels") && nj["panels"].is_array()) {
+                        for (const auto& pj : nj["panels"]) {
+                            if (!pj.is_object()) continue;
+                            CutscenePanelDef pnl;
+                            pnl.imagePath = pj.value("image", "");
+                            pnl.xNorm     = pj.value("x", 0.0f);
+                            pnl.yNorm     = pj.value("y", 0.0f);
+                            pnl.wNorm     = pj.value("w", 0.5f);
+                            pnl.hNorm     = pj.value("h", 0.5f);
+                            pnl.enterSec  = std::max(0.0f, pj.value("enter_sec", 0.0f));
+                            pnl.enterFx   = pj.value("enter_fx", "slide");
+                            if (pj.contains("dialogues")) pnl.dialogues = parseDialogues(pj["dialogues"]);
+                            if (pj.contains("sfx_cues"))  pnl.sfxCues   = parseSfxCues(pj["sfx_cues"]);
+                            node.panels.push_back(std::move(pnl));
+                        }
+                    }
+                    if (nj.contains("cg_layers") && nj["cg_layers"].is_array()) {
+                        for (const auto& lj : nj["cg_layers"]) {
+                            if (!lj.is_object()) continue;
+                            CutsceneLayerDef layer;
+                            layer.imagePath = lj.value("image", "");
+                            layer.parallax  = lj.value("parallax", 0.0f);
+                            layer.startX    = lj.value("start_x", 0.0f);
+                            layer.endX      = lj.value("end_x", 0.0f);
+                            node.cgLayers.push_back(std::move(layer));
+                        }
+                    }
+                    if (nj.contains("dialogues")) node.dialogues = parseDialogues(nj["dialogues"]);
+                    if (nj.contains("sfx_cues"))  node.sfxCues   = parseSfxCues(nj["sfx_cues"]);
+                    seq.nodes.push_back(std::move(node));
+                }
+            }
+            parsed[seq.id] = std::move(seq);
+        }
+        outCutscenes = std::move(parsed);
+        outError.clear();
+        return true;
+    } catch (const std::exception& e) {
+        outError = std::string("Cutscenes JSON parse error: ") + e.what();
+        return false;
+    }
+}
+
+bool ConfigLoader::loadCutscenesFromFile(
+    const std::filesystem::path& path,
+    std::unordered_map<std::string, CutsceneSequenceDef>& outCutscenes,
+    std::string& outError) {
+    std::ifstream ifs(path);
+    if (!ifs.is_open()) {
+        outError = "Cannot open cutscenes file: " + path.string();
+        return false;
+    }
+    std::stringstream ss;
+    ss << ifs.rdbuf();
+    return parseCutscenesJson(ss.str(), outCutscenes, outError);
 }
 
 } // namespace gta::config

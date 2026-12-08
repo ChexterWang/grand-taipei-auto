@@ -19,6 +19,7 @@ private:
     void initFonts();
 
     GameContext ctx_;
+    RenderTexture2D virtualCanvas_{};
     bool initialized_     = false;
     float hotReloadTimer_ = 0.0f;
 };

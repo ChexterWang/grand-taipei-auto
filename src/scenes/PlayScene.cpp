@@ -1,4 +1,6 @@
 #include "scenes/PlayScene.hpp"
+#include "core/CutsceneTimeline.hpp"
+#include "scenes/CutsceneScene.hpp"
 #include "scenes/MenuScenes.hpp"
 #include "core/GameExceptions.hpp"
 #include "render/RoadRenderer.hpp"
@@ -88,10 +90,13 @@ void PlayScene::resetStageRun() {
         tutorial_ = sim::TutorialState{};
     }
 
-    isPausedHelp_     = false;
-    pendingRestart_   = false;
-    endingActive_     = false;
-    endingTimer_      = 0.0f;
+    isPausedHelp_       = false;
+    pendingRestart_     = false;
+    endingActive_       = false;
+    endingTimer_        = 0.0f;
+    raceCountdownSec_   = asTutorial_ ? 0.0f : 3.0f;
+    goBannerSec_        = 0.0f;
+    lastCountdownDigit_ = asTutorial_ ? 0 : 4;
     spawnTimer_       = 1.2f;
     crosswalkTimer_   = 11.5f;
     isRedLight_       = false;
@@ -601,7 +606,15 @@ void PlayScene::update(float dt) {
         ctx_.audio.updateGameplayLoops(false, 0.0f, false);
         endingTimer_ -= dt;
         if (endingTimer_ <= 0.0f || IsKeyPressed(KEY_SPACE) || IsKeyPressed(KEY_ENTER)) {
-            ctx_.scenes.requestTransition(std::make_unique<ResultScene>(ctx_));
+            const std::string endingId = core::resolveEndingCutsceneId(
+                ctx_.selectedStageIdx, static_cast<int>(ctx_.cfg.stages.size()),
+                runStats_.outcome, runStats_.mode);
+            if (!endingId.empty() && ctx_.cfg.findCutscene(endingId)) {
+                ctx_.scenes.requestTransition(std::make_unique<CutsceneScene>(
+                    ctx_, endingId, [&ctx = ctx_]() { return std::make_unique<ResultScene>(ctx); }));
+            } else {
+                ctx_.scenes.requestTransition(std::make_unique<ResultScene>(ctx_));
+            }
         }
         return;
     }
@@ -610,8 +623,34 @@ void PlayScene::update(float dt) {
         isPausedHelp_ = !isPausedHelp_;
     }
 
-    ctx_.audio.updateGameplayLoops(!isPausedHelp_, car_.speedKmh, pursuit_.active);
-    if (isPausedHelp_) return;
+    if (isPausedHelp_) {
+        ctx_.audio.updateGameplayLoops(false, 0.0f, false);
+        return;
+    }
+
+    if (raceCountdownSec_ > 0.0f) {
+        ctx_.audio.updateGameplayLoops(false, 0.0f, false);
+        raceCountdownSec_ -= dt;
+        const int digit = static_cast<int>(std::ceil(std::max(0.0f, raceCountdownSec_)));
+        if (digit > 0 && digit != lastCountdownDigit_) {
+            lastCountdownDigit_ = digit;
+            ctx_.audio.playPowerup();
+        }
+        if (raceCountdownSec_ <= 0.0f) {
+            raceCountdownSec_   = 0.0f;
+            goBannerSec_        = 0.65f;
+            lastCountdownDigit_ = 0;
+            ctx_.audio.playBoost(2);
+        }
+        frameCurveLUT_ = ctx_.roadGeo.buildCurveLUT(track_, car_.distanceM, ctx_.debugUi.manualCurveBias);
+        return;
+    }
+
+    if (goBannerSec_ > 0.0f) {
+        goBannerSec_ = std::max(0.0f, goBannerSec_ - dt);
+    }
+
+    ctx_.audio.updateGameplayLoops(true, car_.speedKmh, pursuit_.active);
 
     if (IsKeyPressed(KEY_SPACE)) triggerMegaphone();
 
@@ -900,7 +939,7 @@ void PlayScene::renderHud() {
             DrawTextEx(ctx_.assets.uiFont(), tp.instruction.c_str(), Vector2{28, 194}, 18, 1, WHITE);
         }
         if (tutorial_.step == sim::TutorialStep::FreePractice && !showCleared) {
-            if (render::uiButton(ctx_.assets.uiFont(), Rectangle{16, 268, 220, 42}, "前往正式選關 >>", Color{2, 132, 199, 255}, SKYBLUE, WHITE, 19)) {
+            if (render::uiButton(ctx_.assets.uiFont(), ctx_.virtualMousePos(), Rectangle{16, 268, 220, 42}, "前往正式選關 >>", Color{2, 132, 199, 255}, SKYBLUE, WHITE, 19)) {
                 ctx_.scenes.requestTransition(std::make_unique<MapSelectScene>(ctx_));
             }
         }
@@ -947,13 +986,17 @@ void PlayScene::renderHud() {
 
     if (!endingActive_ && isPausedHelp_) {
         bool closeHelp = false, retMenu = false, restartRun = false;
-        render::drawHelpOverlay(ctx_.assets, W, H, true, closeHelp, retMenu, restartRun,
+        render::drawHelpOverlay(ctx_.assets, W, H, ctx_.virtualMousePos(), true, closeHelp, retMenu, restartRun,
                                 TextFormat("模式：%s ｜ ID：%s ｜ 音效：%s (按 M)",
                                            runStats_.mode == sim::GameMode::Villain ? "惡棍三寶" : "正常防禦",
                                            ctx_.playerIdBuf, ctx_.audio.isMuted() ? "靜音" : "開啟"));
         if (closeHelp) isPausedHelp_ = false;
         if (restartRun) pendingRestart_ = true;
         if (retMenu) ctx_.scenes.requestTransition(std::make_unique<MapSelectScene>(ctx_));
+    }
+
+    if (!endingActive_ && !isPausedHelp_) {
+        render::drawRaceCountdownOverlay(ctx_.assets, W, H, raceCountdownSec_, goBannerSec_);
     }
 }
 
